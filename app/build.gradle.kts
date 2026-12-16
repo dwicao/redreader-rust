@@ -72,7 +72,10 @@ val buildRustCore = tasks.register<Exec>("buildRustCore") {
     }
 }
 
-tasks.matching { it.name.startsWith("merge") && it.name.contains("NativeLibs") }
+tasks.matching {
+    it.name.startsWith("merge") &&
+        (it.name.contains("NativeLibs") || it.name.contains("JniLib"))
+}
     .configureEach { dependsOn(buildRustCore) }
 
 configure<ApplicationExtension> {
