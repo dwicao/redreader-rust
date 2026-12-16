@@ -31,6 +31,7 @@ class WebViewActivity : BaseActivity() {
 
         val toolbar: Toolbar = findViewById(R.id.toolbar)
         setSupportActionBar(toolbar)
+        styleActionBar(toolbar)
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
         supportActionBar?.title = runCatching { android.net.Uri.parse(url).host }.getOrNull() ?: "Web"
 

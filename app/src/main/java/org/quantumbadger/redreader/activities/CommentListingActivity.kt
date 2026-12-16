@@ -61,6 +61,7 @@ open class CommentListingActivity : BaseActivity(), CommentAdapter.Callbacks {
 
         val toolbar: Toolbar = findViewById(R.id.toolbar)
         setSupportActionBar(toolbar)
+        styleActionBar(toolbar)
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
         supportActionBar?.title = headerPost?.subreddit?.let { "r/$it" } ?: "Comments"
 

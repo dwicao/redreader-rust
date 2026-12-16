@@ -46,6 +46,7 @@ class HtmlViewActivity : BaseActivity() {
 
         val toolbar: Toolbar = findViewById(R.id.toolbar)
         setSupportActionBar(toolbar)
+        styleActionBar(toolbar)
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
         supportActionBar?.title = pageTitle.ifEmpty { "RedReader" }
 

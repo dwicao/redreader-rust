@@ -8,6 +8,7 @@ import android.widget.PopupMenu
 import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.appcompat.widget.Toolbar
+import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
@@ -48,6 +49,7 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
     protected var timeFilter: String = ""
     protected var afterCursor: String? = null
     protected var loading: Boolean = false
+    protected var columns: Int = 1
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -60,6 +62,7 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
 
         toolbar = findViewById(R.id.toolbar)
         setSupportActionBar(toolbar)
+        styleActionBar(toolbar)
         supportActionBar?.setDisplayHomeAsUpEnabled(returnShowsUp())
         supportActionBar?.title = defaultTitle()
 
@@ -68,7 +71,13 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
         progress = findViewById(R.id.progress)
         emptyText = findViewById(R.id.empty_text)
 
-        val layoutManager = LinearLayoutManager(this)
+        columns = Prefs.postLayoutColumns(this)
+        postAdapter.compact = columns > 1 && !useCommentsAdapter()
+        val layoutManager: LinearLayoutManager = if (columns > 1 && !useCommentsAdapter()) {
+            GridLayoutManager(this, columns)
+        } else {
+            LinearLayoutManager(this)
+        }
         list.layoutManager = layoutManager
         if (useCommentsAdapter()) {
             val adapter = CommentAdapter(object : CommentAdapter.Callbacks {
@@ -98,8 +107,12 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
         list.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
                 if (dy <= 0 || loading) return
-                val total = layoutManager.itemCount
-                val lastVisible = layoutManager.findLastVisibleItemPosition()
+                // Read the current manager (may have been swapped by the
+                // post-layout preference in onResume).
+                val currentManager =
+                    recyclerView.layoutManager as? LinearLayoutManager ?: return
+                val total = currentManager.itemCount
+                val lastVisible = currentManager.findLastVisibleItemPosition()
                 if (total > 0 && lastVisible >= total - 4 && afterCursor != null) {
                     loadNextPage()
                 }
@@ -108,6 +121,22 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
 
         swipe.setOnRefreshListener { loadInitial(fresh = true) }
         loadInitial(fresh = false)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Re-apply the post-layout preference when returning from Settings.
+        val newColumns = Prefs.postLayoutColumns(this)
+        if (newColumns != columns && !useCommentsAdapter()) {
+            columns = newColumns
+            postAdapter.compact = columns > 1
+            list.layoutManager = if (columns > 1) {
+                GridLayoutManager(this, columns)
+            } else {
+                LinearLayoutManager(this)
+            }
+            postAdapter.notifyDataSetChanged()
+        }
     }
 
     protected open fun returnShowsUp(): Boolean = false

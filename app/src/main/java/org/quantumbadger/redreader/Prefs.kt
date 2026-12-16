@@ -123,6 +123,22 @@ object Prefs {
     fun markPostsAsRead(context: Context): Boolean =
         prefs.getBoolean(context.getString(R.string.pref_behaviour_mark_posts_as_read_key), true)
 
+    /**
+     * Post layout columns from Appearance settings:
+     * list -> 1, grid_2 -> 2, grid_3 -> 3, grid_4 -> 4.
+     */
+    fun postLayoutColumns(context: Context): Int {
+        val value = prefs.getString(
+            context.getString(R.string.pref_appearance_post_layout_key), "list"
+        ) ?: "list"
+        return when (value) {
+            "grid_2" -> 2
+            "grid_3" -> 3
+            "grid_4" -> 4
+            else -> 1
+        }
+    }
+
     /** Posts per page request: 25 / 50 / 100 (ALL -> 100, the API maximum). */
     fun postCount(): Int {
         val value = prefs.getString("pref_behaviour_postcount", "ALL") ?: "ALL"

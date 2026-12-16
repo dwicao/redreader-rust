@@ -2,6 +2,7 @@ package org.quantumbadger.redreader
 
 import android.app.Activity
 import android.content.ClipData
+import android.graphics.Color
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
@@ -17,7 +18,9 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.widget.Toolbar
 import androidx.core.content.FileProvider
+import androidx.core.graphics.drawable.DrawableCompat
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -150,8 +153,52 @@ object UiHelpers {
 abstract class BaseActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
-        setTheme(Prefs.themeRes(this))
         super.onCreate(savedInstanceState)
+        // Canonical AppCompat position: after super.onCreate, before
+        // setContentView in subclasses.
+        setTheme(Prefs.themeRes(this))
+    }
+
+    /**
+     * Theme-correct action-bar colours for both modes: background from the
+     * RR theme's `rrActionBarCol`, title/menu foreground chosen by
+     * luminance contrast against that background. (Previously the layouts
+     * hardcoded a dark background + Dark overlay, which put white menu
+     * text on Material3's light popup surface in light mode.)
+     * The overflow popup itself inherits the activity theme, so its text
+     * follows the mode once the dark overlay is gone.
+     */
+    fun styleActionBar(toolbar: Toolbar) {
+        val background = resolveThemeColor(toolbar, R.attr.rrActionBarCol, Color.rgb(34, 34, 34))
+        val foreground = contrastColor(background)
+        toolbar.setBackgroundColor(background)
+        toolbar.setTitleTextColor(foreground)
+        toolbar.setSubtitleTextColor(foreground)
+        toolbar.post { tintToolbarIcons(toolbar, foreground) }
+        tintToolbarIcons(toolbar, foreground)
+    }
+
+    private fun tintToolbarIcons(toolbar: Toolbar, color: Int) {
+        toolbar.overflowIcon?.let { icon ->
+            DrawableCompat.wrap(icon).mutate().setTint(color)
+        }
+        toolbar.navigationIcon?.let { icon ->
+            DrawableCompat.wrap(icon).mutate().setTint(color)
+        }
+    }
+
+    private fun resolveThemeColor(view: View, attrRes: Int, fallback: Int): Int {
+        val typed = view.context.obtainStyledAttributes(intArrayOf(attrRes))
+        val color = typed.getColor(0, fallback)
+        typed.recycle()
+        return color
+    }
+
+    private fun contrastColor(background: Int): Int {
+        val luminance = (0.299 * Color.red(background) +
+            0.587 * Color.green(background) +
+            0.114 * Color.blue(background)) / 255.0
+        return if (luminance > 0.55) Color.BLACK else Color.WHITE
     }
 
     /** Runs [block] on IO, then [ui] on the main thread. Errors go to [onError]. */

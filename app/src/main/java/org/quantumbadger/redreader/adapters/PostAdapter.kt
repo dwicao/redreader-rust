@@ -20,6 +20,9 @@ class PostAdapter(
     private val callbacks: Callbacks
 ) : RecyclerView.Adapter<PostAdapter.PostViewHolder>() {
 
+    /** Compact (grid) rows: shorter thumbnails, no self-text preview. */
+    var compact: Boolean = false
+
     interface Callbacks {
         fun onPostClick(post: RustPost)
         fun onImageClick(post: RustPost)
@@ -74,7 +77,7 @@ class PostAdapter(
         }
 
         // Self-text preview (plain text from Rust markdown conversion)
-        if (post.isSelf && post.selftext.isNotEmpty()) {
+        if (!compact && post.isSelf && post.selftext.isNotEmpty()) {
             holder.selftext.visibility = View.VISIBLE
             holder.selftext.text = plainText(post.selftext)
         } else {
@@ -86,6 +89,10 @@ class PostAdapter(
         val hideImage = post.over18 && !showNsfw || post.spoiler
         if (imageUrl.isNotEmpty() && !hideImage && !post.isSelf) {
             holder.thumb.visibility = View.VISIBLE
+            val thumbHeightDp = if (compact) 96 else 160
+            holder.thumb.layoutParams = holder.thumb.layoutParams.apply {
+                height = (thumbHeightDp * context.resources.displayMetrics.density).toInt()
+            }
             ImageLoader.load(context, imageUrl, holder.thumb)
             holder.thumb.setOnClickListener { callbacks.onImageClick(post) }
         } else {

@@ -2,6 +2,7 @@ package org.quantumbadger.redreader.activities
 
 import android.os.Bundle
 import android.widget.TextView
+import androidx.appcompat.widget.Toolbar
 import org.quantumbadger.redreader.BaseActivity
 import org.quantumbadger.redreader.R
 import org.quantumbadger.redreader.UiHelpers
@@ -12,6 +13,9 @@ class ChangelogActivity : BaseActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_text)
+        val toolbar: Toolbar = findViewById(R.id.toolbar)
+        setSupportActionBar(toolbar)
+        styleActionBar(toolbar)
         supportActionBar?.title = "Changelog"
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
         val textView: TextView = findViewById(R.id.text)
