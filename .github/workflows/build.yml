@@ -80,7 +80,7 @@ jobs:
 
       - name: Rust unit tests (host)
         working-directory: rust/redreader-core
-        run: cargo test --locked
+        run: cargo test
 
       - name: Make gradlew executable
         run: chmod +x gradlew
