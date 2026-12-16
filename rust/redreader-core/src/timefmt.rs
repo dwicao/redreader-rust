@@ -1,0 +1,134 @@
+//! Time/score formatting ports (from `redreader-common` and the various
+//! `get...String` helpers in the original Java/Kotlin code).
+
+/// Compact relative time, e.g. `45s`, `12m`, `3h`, `5d`, `2mo`, `1y`.
+pub fn time_ago_short(created_secs: f64, now_secs: f64) -> String {
+    let diff = (now_secs - created_secs).max(0.0) as i64;
+    if diff < 60 {
+        format!("{}s", diff)
+    } else if diff < 3600 {
+        format!("{}m", diff / 60)
+    } else if diff < 86400 {
+        format!("{}h", diff / 3600)
+    } else if diff < 30 * 86400 {
+        format!("{}d", diff / 86400)
+    } else if diff < 365 * 86400 {
+        format!("{}mo", diff / (30 * 86400))
+    } else {
+        format!("{}y", diff / (365 * 86400))
+    }
+}
+
+/// Verbose relative time, e.g. `a minute ago`, `5 minutes ago`, `3 hours ago`.
+pub fn time_ago_long(created_secs: f64, now_secs: f64) -> String {
+    let diff = (now_secs - created_secs).max(0.0) as i64;
+    fn ago(value: i64, unit: &str) -> String {
+        if value == 1 {
+            format!("a {} ago", unit)
+        } else {
+            format!("{} {}s ago", value, unit)
+        }
+    }
+    if diff < 60 {
+        "just now".to_string()
+    } else if diff < 3600 {
+        ago(diff / 60, "minute")
+    } else if diff < 86400 {
+        ago(diff / 3600, "hour")
+    } else if diff < 30 * 86400 {
+        ago(diff / 86400, "day")
+    } else if diff < 365 * 86400 {
+        ago(diff / (30 * 86400), "month")
+    } else {
+        ago(diff / (365 * 86400), "year")
+    }
+}
+
+/// Score/karma formatting: `950`, `1.2k`, `3.4M`.
+pub fn score_format(value: i64) -> String {
+    let sign = if value < 0 { "-" } else { "" };
+    let v = value.unsigned_abs();
+    if v < 1000 {
+        value.to_string()
+    } else if v < 1_000_000 {
+        trim_decimal(v as f64 / 1000.0, sign, "k")
+    } else if v < 1_000_000_000 {
+        trim_decimal(v as f64 / 1_000_000.0, sign, "M")
+    } else {
+        trim_decimal(v as f64 / 1_000_000_000.0, sign, "B")
+    }
+}
+
+fn trim_decimal(v: f64, sign: &str, suffix: &str) -> String {
+    let s = format!("{:.1}", v);
+    let s = s.strip_suffix(".0").unwrap_or(&s);
+    format!("{}{}{}", sign, s, suffix)
+}
+
+/// UTC date/time string: `12 Dec 2025, 14:30`. Uses the civil-from-days
+/// algorithm so no date library is needed.
+pub fn date_string(ts_secs: f64) -> String {
+    let ts = ts_secs as i64;
+    let days = ts.div_euclid(86400);
+    let rem = ts.rem_euclid(86400);
+    let (hour, minute) = (rem / 3600, (rem % 3600) / 60);
+    let (year, month, day) = civil_from_days(days);
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    format!(
+        "{} {} {}, {:02}:{:02}",
+        day,
+        MONTHS[(month - 1).clamp(0, 11) as usize],
+        year,
+        hour,
+        minute
+    )
+}
+
+/// Days since 1970-01-01 -> (year, month 1-12, day 1-31). Howard Hinnant's
+/// `civil_from_days` algorithm.
+fn civil_from_days(z: i64) -> (i64, u32, u32) {
+    let z = z + 719468;
+    let era = if z >= 0 { z } else { z - 146096 } / 146097;
+    let doe = (z - era * 146097) as u64; // [0, 146096]
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365; // [0, 399]
+    let y = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100); // [0, 365]
+    let mp = (5 * doy + 2) / 153; // [0, 11]
+    let d = (doy - (153 * mp + 2) / 5 + 1) as u32; // [1, 31]
+    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32; // [1, 12]
+    (if m <= 2 { y + 1 } else { y }, m, d)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ago_short() {
+        let now = 1_700_000_000.0;
+        assert_eq!(time_ago_short(now - 30.0, now), "30s");
+        assert_eq!(time_ago_short(now - 5.0 * 60.0, now), "5m");
+        assert_eq!(time_ago_short(now - 3.0 * 3600.0, now), "3h");
+        assert_eq!(time_ago_short(now - 2.0 * 86400.0, now), "2d");
+        assert_eq!(time_ago_short(now - 60.0 * 86400.0, now), "2mo");
+    }
+
+    #[test]
+    fn scores() {
+        assert_eq!(score_format(0), "0");
+        assert_eq!(score_format(999), "999");
+        assert_eq!(score_format(1000), "1k");
+        assert_eq!(score_format(1234), "1.2k");
+        assert_eq!(score_format(-2500), "-2.5k");
+        assert_eq!(score_format(2_540_000), "2.5M");
+    }
+
+    #[test]
+    fn dates() {
+        // 1700000000 = 2023-11-14 22:13:20 UTC
+        assert_eq!(date_string(1_700_000_000.0), "14 Nov 2023, 22:13");
+        assert_eq!(date_string(0.0), "1 Jan 1970, 00:00");
+    }
+}

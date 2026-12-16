@@ -1,0 +1,22 @@
+*.iml
+.gradle
+/local.properties
+/.idea/
+.DS_Store
+/build
+*/build
+/captures
+.externalNativeBuild
+.cxx
+out/
+*.apk
+.kotlin/
+rust/**/target/
+app/src/main/jniLibs/
+# Bundled Reddit client id (see assets/reddit_auth.placeholder.txt) - never commit.
+app/src/main/assets/reddit_auth.txt
+# AOSP testkey is force-added (keystore/testkey.p12) like in dwicao/dextop;
+# other keystores must not be committed.
+*.p12
+*.keystore
+!keystore/testkey.p12

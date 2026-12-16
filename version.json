@@ -1,0 +1,9 @@
+{
+  "version": "1.63-rust1",
+  "versionCode": 169,
+  "tag": "v1.63-rust1",
+  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.63-rust1/RedReaderRust-v1.63-rust1.apk",
+  "sha256": "",
+  "size": 0,
+  "releaseNotes": "First Rust-port release of RedReader: parsing/routing/markdown/filtering/OAuth-building in the Rust core (JNI), classic RedReader screens in the Kotlin shell."
+}

@@ -1,0 +1,551 @@
+//! Reddit JSON -> normalised JSON for the Kotlin shell.
+//!
+//! Ports of `reddit/kthings/*` (RedditPost, RedditComment, RedditListing,
+//! RedditMessage, RedditMore) plus the derived-field logic of
+//! `reddit/prepared/*` that the UI needs (findUrl, thumbnail choice, gallery
+//! resolution, comment flattening with depths).
+
+use serde_json::{json, Value};
+
+use crate::util::{html_unescape, split_fullname};
+
+fn s(v: &Value, key: &str) -> String {
+    v.get(key).and_then(|x| x.as_str()).unwrap_or("").to_string()
+}
+
+fn s_opt(v: &Value, key: &str) -> Option<String> {
+    v.get(key).and_then(|x| x.as_str()).map(|x| x.to_string())
+}
+
+fn i64_of(v: &Value, key: &str) -> i64 {
+    v.get(key).and_then(|x| x.as_i64()).unwrap_or(0)
+}
+
+fn f64_of(v: &Value, key: &str) -> f64 {
+    v.get(key).and_then(|x| x.as_f64()).unwrap_or(0.0)
+}
+
+fn bool_of(v: &Value, key: &str) -> bool {
+    v.get(key).and_then(|x| x.as_bool()).unwrap_or(false)
+}
+
+fn likes_str(v: &Value) -> String {
+    match v.get("likes") {
+        Some(Value::Bool(true)) => "up".to_string(),
+        Some(Value::Bool(false)) => "down".to_string(),
+        _ => "none".to_string(),
+    }
+}
+
+/// `edited` is `false` or a unix timestamp.
+fn edited_utc(v: &Value) -> f64 {
+    match v.get("edited") {
+        Some(Value::Number(n)) => n.as_f64().unwrap_or(0.0),
+        _ => 0.0,
+    }
+}
+
+fn is_usable_thumbnail(t: &str) -> bool {
+    !t.is_empty()
+        && t != "self"
+        && t != "default"
+        && t != "nsfw"
+        && t != "spoiler"
+}
+
+/// Port of `RedditPost.findUrl()` plus the fields the prepared-post layer
+/// derives for display.
+pub fn normalize_post(d: &Value) -> Value {
+    let id = s(d, "id");
+    let name = {
+        let n = s(d, "name");
+        if n.is_empty() {
+            format!("t3_{}", id)
+        } else {
+            n
+        }
+    };
+    let url = s(d, "url");
+    let url_overridden = s(d, "url_overridden_by_dest");
+    let media_video = d
+        .get("media")
+        .and_then(|m| m.get("reddit_video"))
+        .and_then(|v| v.get("fallback_url"))
+        .and_then(|x| x.as_str())
+        .unwrap_or("")
+        .to_string();
+
+    // GIF posts: prefer the mp4 variant from preview when the plain url is a gif.
+    let gif_variant = d
+        .get("preview")
+        .and_then(|p| p.get("images"))
+        .and_then(|imgs| imgs.as_array())
+        .and_then(|arr| arr.first())
+        .and_then(|img| img.get("variants"))
+        .and_then(|v| v.get("mp4"))
+        .and_then(|m| m.get("source"))
+        .and_then(|src| src.get("url"))
+        .and_then(|x| x.as_str())
+        .unwrap_or("")
+        .to_string();
+
+    let find_url = if !media_video.is_empty() {
+        media_video.clone()
+    } else if url.contains(".gif") && !gif_variant.is_empty() {
+        gif_variant.clone()
+    } else if !url_overridden.is_empty() {
+        url_overridden.clone()
+    } else {
+        url.clone()
+    };
+
+    let preview_source = d
+        .get("preview")
+        .and_then(|p| p.get("images"))
+        .and_then(|imgs| imgs.as_array())
+        .and_then(|arr| arr.first())
+        .and_then(|img| img.get("source"))
+        .and_then(|src| src.get("url"))
+        .and_then(|x| x.as_str())
+        .unwrap_or("")
+        .to_string();
+
+    let preview_resolutions: Vec<Value> = d
+        .get("preview")
+        .and_then(|p| p.get("images"))
+        .and_then(|imgs| imgs.as_array())
+        .and_then(|arr| arr.first())
+        .and_then(|img| img.get("resolutions"))
+        .and_then(|r| r.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|r| r.get("url").and_then(|x| x.as_str()))
+                .map(|u| Value::String(u.to_string()))
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let thumbnail_raw = s(d, "thumbnail");
+    let thumbnail = if is_usable_thumbnail(&thumbnail_raw) {
+        thumbnail_raw.clone()
+    } else {
+        String::new()
+    };
+
+    let gallery_items = normalize_gallery_items(d);
+
+    json!({
+        "kind": "post",
+        "id": id,
+        "name": name,
+        "title": s(d, "title"),
+        "author": s(d, "author"),
+        "subreddit": s(d, "subreddit"),
+        "domain": s(d, "domain"),
+        "url": url,
+        "urlOverridden": url_overridden,
+        "findUrl": find_url,
+        "permalink": s(d, "permalink"),
+        "selftext": s(d, "selftext"),
+        "selftextHtml": html_unescape(&s(d, "selftext_html")),
+        "numComments": i64_of(d, "num_comments"),
+        "score": i64_of(d, "score"),
+        "upvoteRatio": f64_of(d, "upvote_ratio"),
+        "createdUtc": f64_of(d, "created_utc"),
+        "over18": bool_of(d, "over_18"),
+        "spoiler": bool_of(d, "spoiler"),
+        "stickied": bool_of(d, "stickied"),
+        "archived": bool_of(d, "archived"),
+        "hidden": bool_of(d, "hidden"),
+        "saved": bool_of(d, "saved"),
+        "clicked": bool_of(d, "clicked"),
+        "isSelf": bool_of(d, "is_self"),
+        "isVideo": bool_of(d, "is_video"),
+        "postHint": s(d, "post_hint"),
+        "likes": likes_str(d),
+        "editedUtc": edited_utc(d),
+        "gilded": i64_of(d, "gilded"),
+        "linkFlairText": s(d, "link_flair_text"),
+        "authorFlairText": s(d, "author_flair_text"),
+        "thumbnail": thumbnail,
+        "thumbnailRaw": thumbnail_raw,
+        "previewSource": preview_source,
+        "previewResolutions": preview_resolutions,
+        "mediaVideoUrl": media_video,
+        "galleryItems": gallery_items,
+        "distinguished": s(d, "distinguished"),
+        "suggestedSort": s(d, "suggested_sort"),
+        "removedByCategory": s(d, "removed_by_category"),
+        "crosspostParent": s(d, "crosspost_parent"),
+    })
+}
+
+/// Resolve gallery items (media_id -> media_metadata url), porting
+/// `RedditGalleryAPI`'s resolution.
+pub fn normalize_gallery_items(d: &Value) -> Value {
+    let items = match d
+        .get("gallery_data")
+        .and_then(|g| g.get("items"))
+        .and_then(|i| i.as_array())
+    {
+        Some(arr) => arr.clone(),
+        None => return json!([]),
+    };
+    let metadata = d.get("media_metadata");
+    let mut out = Vec::new();
+    for item in &items {
+        let media_id = s(item, "media_id");
+        let mut url = String::new();
+        if let Some(meta) = metadata.and_then(|m| m.get(&media_id)) {
+            // p: preview gif renditions, s: still image, i/g: direct url fields
+            if let Some(s_img) = meta.get("s").and_then(|x| x.get("u")).and_then(|x| x.as_str()) {
+                url = s_img.to_string();
+            } else if let Some(u) = meta.get("u").and_then(|x| x.as_str()) {
+                url = u.to_string();
+            } else if let Some(p) = meta.get("p").and_then(|x| x.as_array()) {
+                if let Some(last) = p.last().and_then(|x| x.get("u")).and_then(|x| x.as_str()) {
+                    url = last.to_string();
+                }
+            }
+        }
+        if url.is_empty() {
+            url = format!(
+                "https://i.redd.it/{}.jpg",
+                media_id.rsplit('.').next().unwrap_or(&media_id)
+            );
+        }
+        out.push(json!({
+            "mediaId": media_id,
+            "caption": s(item, "caption"),
+            "outboundUrl": s(item, "outbound_url"),
+            "url": url,
+        }));
+    }
+    Value::Array(out)
+}
+
+pub fn normalize_comment(d: &Value, depth: i64) -> Value {
+    let id = s(d, "id");
+    let name = {
+        let n = s(d, "name");
+        if n.is_empty() {
+            format!("t1_{}", id)
+        } else {
+            n
+        }
+    };
+    let ups = i64_of(d, "ups");
+    let downs = i64_of(d, "downs");
+    json!({
+        "kind": "comment",
+        "id": id,
+        "name": name,
+        "author": s(d, "author"),
+        "subreddit": s(d, "subreddit"),
+        "body": s(d, "body"),
+        "bodyHtml": html_unescape(&s(d, "body_html")),
+        "score": ups - downs,
+        "ups": ups,
+        "downs": downs,
+        "createdUtc": f64_of(d, "created_utc"),
+        "likes": likes_str(d),
+        "editedUtc": edited_utc(d),
+        "depth": depth,
+        "saved": bool_of(d, "saved"),
+        "stickied": bool_of(d, "stickied"),
+        "distinguished": s(d, "distinguished"),
+        "collapsedReason": s(d, "collapsed_reason_code"),
+        "linkId": s(d, "link_id"),
+        "parentId": s(d, "parent_id"),
+        "subredditId": s(d, "subreddit_id"),
+        "context": s(d, "context"),
+        "controversiality": i64_of(d, "controversiality"),
+        "over18": bool_of(d, "over_18"),
+        "archived": bool_of(d, "archived"),
+        "locked": bool_of(d, "locked"),
+        "authorFlairText": s(d, "author_flair_text"),
+        "gilded": i64_of(d, "gilded"),
+        "newMsg": bool_of(d, "new"),
+        "hasNewField": d.get("new").is_some(),
+    })
+}
+
+fn normalize_more(d: &Value, depth: i64) -> Value {
+    let children: Vec<Value> = d
+        .get("children")
+        .and_then(|c| c.as_array())
+        .map(|arr| arr.iter().map(|x| Value::String(x.as_str().unwrap_or("").to_string())).collect())
+        .unwrap_or_default();
+    json!({
+        "kind": "more",
+        "id": s(d, "id"),
+        "name": s(d, "name"),
+        "parentId": s(d, "parent_id"),
+        "depth": depth,
+        "count": i64_of(d, "count"),
+        "children": children,
+    })
+}
+
+/// Flatten a comment tree (the `replies` field) depth-first into rows.
+fn flatten_replies(replies: &Value, depth: i64, out: &mut Vec<Value>) {
+    // replies is "" (no replies) or a Listing thing.
+    let children = match replies
+        .get("data")
+        .and_then(|d| d.get("children"))
+        .and_then(|c| c.as_array())
+    {
+        Some(c) => c.clone(),
+        None => return,
+    };
+    for child in &children {
+        flatten_thing(child, depth, out);
+    }
+}
+
+fn flatten_thing(thing: &Value, depth: i64, out: &mut Vec<Value>) {
+    let kind = thing.get("kind").and_then(|k| k.as_str()).unwrap_or("");
+    let data = match thing.get("data") {
+        Some(d) => d,
+        None => return,
+    };
+    match kind {
+        "t1" => {
+            out.push(normalize_comment(data, depth));
+            if let Some(replies) = data.get("replies") {
+                flatten_replies(replies, depth + 1, out);
+            }
+        }
+        "more" => out.push(normalize_more(data, depth)),
+        _ => {}
+    }
+}
+
+pub fn normalize_message(d: &Value) -> Value {
+    let id = s(d, "id");
+    let name = {
+        let n = s(d, "name");
+        if n.is_empty() {
+            format!("t4_{}", id)
+        } else {
+            n
+        }
+    };
+    json!({
+        "kind": "message",
+        "id": id,
+        "name": name,
+        "author": s(d, "author"),
+        "dest": s(d, "dest"),
+        "body": s(d, "body"),
+        "bodyHtml": html_unescape(&s(d, "body_html")),
+        "subject": s(d, "subject"),
+        "createdUtc": f64_of(d, "created_utc"),
+        "firstMessageName": s(d, "first_message_name"),
+        "parentId": s(d, "parent_id"),
+        "wasComment": bool_of(d, "was_comment"),
+        "newMsg": bool_of(d, "new"),
+        "context": s(d, "context"),
+        "subreddit": s_opt(d, "subreddit").unwrap_or_default(),
+        "subredditNamePrefixed": s_opt(d, "subreddit_name_prefixed").unwrap_or_default(),
+    })
+}
+
+pub fn normalize_subreddit(d: &Value) -> Value {
+    json!({
+        "kind": "subreddit",
+        "id": s(d, "id"),
+        "name": s(d, "name"),
+        "displayName": s(d, "display_name"),
+        "displayNamePrefixed": s(d, "display_name_prefixed"),
+        "title": s(d, "title"),
+        "subscribers": i64_of(d, "subscribers"),
+        "accountsActive": i64_of(d, "accounts_active"),
+        "publicDescription": s(d, "public_description"),
+        "descriptionHtml": html_unescape(&s(d, "description_html")),
+        "iconImg": s(d, "icon_img"),
+        "headerImg": s(d, "header_img"),
+        "bannerImg": s(d, "banner_background_image"),
+        "over18": bool_of(d, "over_18"),
+        "subscriber": bool_of(d, "user_is_subscriber"),
+        "moderator": bool_of(d, "user_is_moderator"),
+        "createdUtc": f64_of(d, "created_utc"),
+        "url": s(d, "url"),
+        "communityIcon": s(d, "community_icon"),
+        "keyColor": s(d, "key_color"),
+        "submitText": s(d, "submit_text"),
+    })
+}
+
+/// Parse a Listing response (`{kind:"Listing", data:{after, children}}`)
+/// into `{after, items}`. Comment replies are flattened recursively.
+pub fn parse_listing(root: &Value) -> Value {
+    let listing = root
+        .get("data")
+        .filter(|d| root.get("kind").and_then(|k| k.as_str()) == Some("Listing"))
+        .unwrap_or(root);
+
+    let after = listing
+        .get("after")
+        .and_then(|a| a.as_str())
+        .unwrap_or("")
+        .to_string();
+    let before = listing
+        .get("before")
+        .and_then(|a| a.as_str())
+        .unwrap_or("")
+        .to_string();
+
+    let children = listing
+        .get("children")
+        .and_then(|c| c.as_array())
+        .cloned()
+        .unwrap_or_default();
+
+    let mut items = Vec::new();
+    for child in &children {
+        let kind = child.get("kind").and_then(|k| k.as_str()).unwrap_or("");
+        let data = match child.get("data") {
+            Some(d) => d.clone(),
+            None => continue,
+        };
+        match kind {
+            "t3" => items.push(normalize_post(&data)),
+            "t1" => {
+                items.push(normalize_comment(&data, 0));
+                if let Some(replies) = data.get("replies") {
+                    flatten_replies(replies, 1, &mut items);
+                }
+            }
+            "t4" => items.push(normalize_message(&data)),
+            "t5" => items.push(normalize_subreddit(&data)),
+            "more" => items.push(normalize_more(&data, 0)),
+            _ => {}
+        }
+    }
+    json!({"after": after, "before": before, "items": items})
+}
+
+/// Parse a post-comments response: a JSON array
+/// `[postListing, commentListing]`. Returns `{post, items, after}` where
+/// items are flattened comment rows (with `more` rows).
+pub fn parse_comments(root: &Value) -> Value {
+    let arr = match root.as_array() {
+        Some(a) if a.len() == 2 => a.clone(),
+        _ => {
+            // Some endpoints / errors return a single listing; be permissive.
+            let parsed = parse_listing(root);
+            return json!({"post": null, "items": parsed["items"], "after": parsed["after"]});
+        }
+    };
+    let post_listing = parse_listing(&arr[0]);
+    let post = post_listing["items"]
+        .as_array()
+        .and_then(|items| items.first())
+        .cloned()
+        .unwrap_or(Value::Null);
+    let comments_listing = parse_listing(&arr[1]);
+    json!({
+        "post": post,
+        "items": comments_listing["items"],
+        "after": comments_listing["after"],
+    })
+}
+
+/// Parse `/r/<sub>/about.json` (a t5 thing).
+pub fn parse_subreddit_about(root: &Value) -> Value {
+    let data = root.get("data").unwrap_or(root);
+    normalize_subreddit(data)
+}
+
+/// Parse `/user/<name>/about.json` (a t2 thing).
+pub fn parse_user_about(root: &Value) -> Value {
+    let data = root.get("data").unwrap_or(root);
+    json!({
+        "name": s(data, "name"),
+        "createdUtc": f64_of(data, "created_utc"),
+        "linkKarma": i64_of(data, "link_karma"),
+        "commentKarma": i64_of(data, "comment_karma"),
+        "isGold": bool_of(data, "is_gold"),
+        "isMod": bool_of(data, "is_mod"),
+        "hasVerifiedEmail": bool_of(data, "has_verified_email"),
+        "over18": data.get("over_18").and_then(|v| v.as_bool()).unwrap_or(false),
+        "verified": bool_of(data, "verified"),
+        "iconImg": s(data, "icon_img"),
+        "subreddit": data.get("subreddit").cloned().unwrap_or(Value::Null),
+    })
+}
+
+/// Parse `/r/<sub>/about/rules.json`.
+pub fn parse_subreddit_rules(root: &Value) -> Value {
+    let rules: Vec<Value> = root
+        .get("rules")
+        .and_then(|r| r.as_array())
+        .map(|arr| {
+            arr.iter()
+                .map(|rule| {
+                    json!({
+                        "kind": rule.get("kind").and_then(|v| v.as_str()).unwrap_or(""),
+                        "shortName": rule.get("short_name").and_then(|v| v.as_str()).unwrap_or(""),
+                        "title": rule.get("title").and_then(|v| v.as_str()).unwrap_or(""),
+                        "description": rule.get("description").and_then(|v| v.as_str()).unwrap_or(""),
+                        "violationReason": rule.get("violation_reason").and_then(|v| v.as_str()).unwrap_or(""),
+                        "priority": rule.get("priority").and_then(|v| v.as_i64()).unwrap_or(0),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    json!({"rules": rules})
+}
+
+/// `{id3}` helper data: split a fullname into kind + alone id.
+pub fn split_fullname_json(fullname: &str) -> Value {
+    let (kind, alone) = split_fullname(fullname);
+    json!({"kind": kind, "id": alone})
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn post_find_url_video_first() {
+        let post = json!({
+            "id": "abc", "name": "t3_abc", "title": "T", "author": "u", "subreddit": "s",
+            "num_comments": 1, "score": 5, "selftext": "", "permalink": "/r/s/comments/abc",
+            "created_utc": 1700000000.0, "url": "https://v.redd.it/x",
+            "media": {"reddit_video": {"fallback_url": "https://v.redd.it/x/DASH_720.mp4"}}
+        });
+        let n = normalize_post(&post);
+        assert_eq!(n["findUrl"], "https://v.redd.it/x/DASH_720.mp4");
+        assert_eq!(n["kind"], "post");
+    }
+
+    #[test]
+    fn comment_flattening_depths() {
+        let listing = json!({
+            "kind": "Listing",
+            "data": {"after": null, "children": [
+                {"kind": "t1", "data": {
+                    "id": "c1", "name": "t1_c1", "author": "a", "body": "top",
+                    "created_utc": 1700000000.0, "ups": 3, "downs": 1, "link_id": "t3_p1",
+                    "replies": {"kind": "Listing", "data": {"after": null, "children": [
+                        {"kind": "t1", "data": {
+                            "id": "c2", "name": "t1_c2", "author": "b", "body": "child",
+                            "created_utc": 1700000001.0, "ups": 1, "downs": 0, "link_id": "t3_p1",
+                            "replies": ""
+                        }}
+                    ]}}
+                }}
+            ]}
+        });
+        let parsed = parse_listing(&listing);
+        let items = parsed["items"].as_array().unwrap();
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0]["depth"], 0);
+        assert_eq!(items[1]["depth"], 1);
+        assert_eq!(items[0]["score"], 2);
+    }
+}

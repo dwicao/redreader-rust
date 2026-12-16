@@ -1,0 +1,205 @@
+name: Build
+
+# Single workflow for CI + release.
+# - Push to main / pull request: cargo test + unit tests + assembleRelease
+#   (AOSP testkey-signed), publish nothing.
+# - Push of a v* tag, or manual dispatch: same build, then publish the
+#   GitHub Release with the APK from the SAME run.
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+    paths-ignore:
+      - "*.md"
+      - "docs/**"
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (must match versionName in app/build.gradle.kts, e.g. v1.63-rust1). Leave empty to use v<versionName>."
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Determine release mode
+        id: meta
+        run: |
+          if [ "${{ github.ref_type }}" = "tag" ] || [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "release=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+
+      - name: Set up Android SDK + NDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0 ndk;27.0.12077973'
+
+      - name: Set up Rust (aarch64-linux-android)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Cache Rust registry + target
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/redreader-core/target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('rust/redreader-core/Cargo.lock', 'rust/redreader-core/Cargo.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-
+
+      - name: Point Cargo at the NDK clang linker
+        run: |
+          LINKER="$ANDROID_HOME/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android21-clang"
+          test -x "$LINKER"
+          echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$LINKER" >> "$GITHUB_ENV"
+
+      - name: Rust unit tests (host)
+        working-directory: rust/redreader-core
+        run: cargo test --locked
+
+      - name: Make gradlew executable
+        run: chmod +x gradlew
+
+      - name: Unit tests + assembleRelease (AOSP testkey)
+        run: ./gradlew testDebugUnitTest assembleRelease --parallel
+
+      - name: Verify AOSP testkey signature + native lib
+        run: |
+          APK=app/build/outputs/apk/release/app-release.apk
+          ls -lh "$APK"
+          unzip -l "$APK" | grep -E "lib/arm64-v8a/libredreader_core\.so" || { echo "::error::libredreader_core.so missing from APK"; exit 1; }
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          CERTS=$("$APKSIGNER" verify --print-certs "$APK")
+          echo "$CERTS"
+          echo "$CERTS" | grep -q "a40da80a59d170caa950cf15c18c454d47a39b26989d8b640ecd745ba71bf5dc"
+
+      - name: Upload test reports on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-test-reports
+          path: |
+            app/build/reports/tests/
+            app/build/test-results/
+          if-no-files-found: ignore
+
+      - name: Upload release APK artifact
+        if: steps.meta.outputs.release != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: redreader-rust-release-apk
+          path: app/build/outputs/apk/release/app-release.apk
+          compression-level: 0
+          if-no-files-found: error
+
+      - name: Package release assets and checksum
+        if: steps.meta.outputs.release == 'true'
+        id: pkg
+        run: |
+          APK=app/build/outputs/apk/release/app-release.apk
+          VERSION=$(grep -m1 'versionName' app/build.gradle.kts | sed -E 's/.*\"([0-9A-Za-z.\-]+)\".*/\1/')
+          VERSION_CODE=$(grep -m1 'versionCode' app/build.gradle.kts | sed -E 's/[^0-9]*([0-9]+).*/\1/')
+          TAG="${GITHUB_REF_NAME}"
+          if [ "$GITHUB_REF_TYPE" != "tag" ]; then
+            TAG="${{ inputs.tag }}"
+            [ -n "$TAG" ] || TAG="v${VERSION}"
+          fi
+          EXPECTED_TAG="v${VERSION}"
+          if [ "$TAG" != "$EXPECTED_TAG" ]; then
+            echo "::error::Tag '${TAG}' does not match versionName '${VERSION}' (expected '${EXPECTED_TAG}'). Bump versionName/versionCode in app/build.gradle.kts or retag."
+            exit 1
+          fi
+          COMMITTED_CODE=$(python3 -c "import json; print(json.load(open('version.json'))['versionCode'])" 2>/dev/null || echo "")
+          if [ -n "$COMMITTED_CODE" ] && [ "$COMMITTED_CODE" != "$VERSION_CODE" ]; then
+            echo "::error::Committed version.json versionCode (${COMMITTED_CODE}) != gradle versionCode (${VERSION_CODE})."
+            exit 1
+          fi
+          mkdir -p out
+          OUT="out/RedReaderRust-${TAG}.apk"
+          cp "$APK" "$OUT"
+          MAPPING=app/build/outputs/mapping/release/mapping.txt
+          if [ -f "$MAPPING" ]; then cp "$MAPPING" "out/RedReaderRust-${TAG}-mapping.txt"; fi
+          ( cd out && sha256sum "RedReaderRust-${TAG}.apk" > "RedReaderRust-${TAG}.apk.sha256" )
+          SHA256=$(cut -d' ' -f1 "out/RedReaderRust-${TAG}.apk.sha256")
+          SIZE=$(stat -c%s "$OUT")
+          VERSION_NAME="${TAG#v}" VERSION_CODE="$VERSION_CODE" TAG_NAME="$TAG" SHA256="$SHA256" SIZE="$SIZE" python3 - <<'PY'
+          import json, os
+          tag = os.environ["TAG_NAME"]
+          vn = os.environ["VERSION_NAME"]
+          vc = int(os.environ["VERSION_CODE"])
+          existing_notes = ""
+          if os.path.exists("version.json"):
+              try:
+                  old = json.load(open("version.json"))
+                  if old.get("tag") == tag or old.get("version") == vn:
+                      existing_notes = str(old.get("releaseNotes", "")).strip()
+              except Exception:
+                  pass
+          payload = {
+              "version": vn,
+              "versionCode": vc,
+              "tag": tag,
+              "apkUrl": f"https://github.com/dwicao/redreader-rust/releases/download/{tag}/RedReaderRust-{tag}.apk",
+              "sha256": os.environ["SHA256"],
+              "size": int(os.environ["SIZE"]),
+              "releaseNotes": existing_notes or "RedReader Rust port release.",
+          }
+          with open("out/version.json", "w") as f:
+              json.dump(payload, f, indent=2)
+              f.write("\n")
+          PY
+          ls -lh out/
+          cat out/version.json
+          echo "apk=$OUT" >> "$GITHUB_OUTPUT"
+          echo "sha=out/RedReaderRust-${TAG}.apk.sha256" >> "$GITHUB_OUTPUT"
+          echo "version_json=out/version.json" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Publish GitHub Release
+        if: steps.meta.outputs.release == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.pkg.outputs.tag }}
+          name: RedReader Rust ${{ steps.pkg.outputs.tag }}
+          generate_release_notes: true
+          body: |
+            RedReader converted to Rust: Reddit JSON parsing, URL routing,
+            markdown rendering, post filtering, time formatting and OAuth
+            request building live in the Rust core (`libredreader_core.so`,
+            JNI), with the classic RedReader screens as the Kotlin shell.
+
+            - Signed with the standard AOSP `testkey` (`a40da80a59d170caa950cf15c18c454d47a39b26989d8b640ecd745ba71bf5dc`)
+            - arm64-v8a only
+            - Set a Reddit client ID in Settings -> Network (or bundle `assets/reddit_auth.txt`) to log in / browse
+          files: |
+            ${{ steps.pkg.outputs.apk }}
+            ${{ steps.pkg.outputs.sha }}
+            ${{ steps.pkg.outputs.version_json }}
+            out/RedReaderRust-*-mapping.txt
+          draft: false
+          prerelease: false

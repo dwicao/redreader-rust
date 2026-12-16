@@ -1,0 +1,175 @@
+package org.quantumbadger.redreader
+
+import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.text.Html
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.method.LinkMovementMethod
+import android.text.style.URLSpan
+import android.view.View
+import android.widget.TextView
+import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.FileProvider
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.File
+
+/** Small UI utilities shared by the activities (shell-side helpers). */
+object UiHelpers {
+
+    fun toast(context: Context, message: String) {
+        Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+    }
+
+    fun showError(activity: Activity, title: String = "Error", message: String) {
+        if (activity.isFinishing || activity.isDestroyed) return
+        AlertDialog.Builder(activity)
+            .setTitle(title)
+            .setMessage(message)
+            .setPositiveButton(android.R.string.ok, null)
+            .show()
+    }
+
+    fun copyToClipboard(context: Context, label: String, text: String) {
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
+        toast(context, "Copied to clipboard")
+    }
+
+    fun shareText(context: Context, text: String) {
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, text)
+        }
+        context.startActivity(Intent.createChooser(intent, "Share"))
+    }
+
+    fun openExternal(context: Context, url: String) {
+        try {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        } catch (e: Exception) {
+            toast(context, "No app found to open link")
+        }
+    }
+
+    /** Writes [bytes] to a cache file and returns a FileProvider Uri for sharing. */
+    fun shareImage(context: Context, bytes: ByteArray, filename: String): Uri? {
+        val dir = File(context.cacheDir, "shared").apply { mkdirs() }
+        val file = File(dir, filename)
+        return runCatching {
+            file.writeBytes(bytes)
+            FileProvider.getUriForFile(
+                context, "org.quantumbadger.redreader.fileprovider", file
+            )
+        }.getOrNull()
+    }
+
+    fun timeAgoShort(createdUtc: Double): String {
+        val now = System.currentTimeMillis() / 1000.0
+        return RustCore.call(
+            "format.time_ago",
+            JSONObject().put("createdUtc", createdUtc).put("nowUtc", now)
+        ).optString("short")
+    }
+
+    fun scoreText(value: Long): String =
+        RustCore.call("format.score", JSONObject().put("value", value)).optString("text")
+
+    /**
+     * Renders a markdown comment/selftext body into a TextView as styled
+     * text (links routed back through the in-app [LinkHandler]).
+     */
+    fun setBodyText(context: Context, textView: TextView, markdown: String) {
+        val html = RustCore.callString(
+            "markdown.to_html", JSONObject().put("text", markdown), "html"
+        )
+        setHtmlText(context, textView, html)
+    }
+
+    fun setHtmlText(context: Context, textView: TextView, html: String) {
+        val spanned: Spanned = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            Html.fromHtml(html, Html.FROM_HTML_MODE_COMPACT)
+        } else {
+            @Suppress("DEPRECATION")
+            Html.fromHtml(html)
+        }
+        // Re-route URLSpans through the in-app link handler.
+        val editable = SpannableStringBuilder(spanned)
+        val urlSpans = editable.getSpans(0, editable.length, URLSpan::class.java)
+        for (span in urlSpans) {
+            val start = editable.getSpanStart(span)
+            val end = editable.getSpanEnd(span)
+            val flags = editable.getSpanFlags(span)
+            editable.removeSpan(span)
+            val url = span.url
+            val clickable = object : android.text.style.ClickableSpan() {
+                override fun onClick(widget: View) {
+                    LinkHandler.open(context, url)
+                }
+                override fun updateDrawState(ds: android.text.TextPaint) {
+                    super.updateDrawState(ds)
+                    ds.isUnderlineText = true
+                }
+            }
+            editable.setSpan(clickable, start, end, flags)
+        }
+        textView.text = editable
+        textView.movementMethod = LinkMovementMethod.getInstance()
+    }
+
+    fun markdownHtmlDocument(bodyHtmlFragment: String, dark: Boolean): String {
+        val fg = if (dark) "#eeeeee" else "#111111"
+        val bg = if (dark) "#111111" else "#ffffff"
+        val link = if (dark) "#9cdcdc" else "#1155cc"
+        return """
+            <!DOCTYPE html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"/>
+            <style>
+            body { font-family: sans-serif; background:$bg; color:$fg; margin:16px; font-size:16px; line-height:1.45; }
+            a { color:$link; }
+            blockquote { border-left: 3px solid #888; margin-left: 4px; padding-left: 10px; color: $fg; }
+            code { font-family: monospace; background: rgba(128,128,128,0.25); padding: 1px 4px; }
+            pre { font-family: monospace; background: rgba(128,128,128,0.18); padding: 8px; overflow-x: auto; }
+            img { max-width: 100%; height: auto; }
+            </style></head><body>$bodyHtmlFragment</body></html>
+        """.trimIndent()
+    }
+}
+
+/** Base activity: theme application plus coroutine helpers for API calls. */
+abstract class BaseActivity : AppCompatActivity() {
+
+    override fun onCreate(savedInstanceState: android.os.Bundle?) {
+        setTheme(Prefs.themeRes(this))
+        super.onCreate(savedInstanceState)
+    }
+
+    /** Runs [block] on IO, then [ui] on the main thread. Errors go to [onError]. */
+    fun <T> apiCall(
+        block: suspend () -> T,
+        ui: (T) -> Unit,
+        onError: ((Exception) -> Unit)? = null,
+        onFinally: (() -> Unit)? = null
+    ) {
+        lifecycleScope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) { block() }
+                ui(result)
+            } catch (e: Exception) {
+                (onError ?: { UiHelpers.showError(this@BaseActivity, "Error", it.message ?: "Unknown error") })(e)
+            } finally {
+                onFinally?.invoke()
+            }
+        }
+    }
+}

@@ -1,0 +1,157 @@
+package org.quantumbadger.redreader.adapters
+
+import android.graphics.Color
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import android.widget.ImageView
+import android.widget.TextView
+import androidx.recyclerview.widget.RecyclerView
+import org.json.JSONObject
+import org.quantumbadger.redreader.ImageLoader
+import org.quantumbadger.redreader.Prefs
+import org.quantumbadger.redreader.R
+import org.quantumbadger.redreader.RustPost
+import org.quantumbadger.redreader.RustCore
+import org.quantumbadger.redreader.UiHelpers
+
+class PostAdapter(
+    var posts: List<RustPost>,
+    private val callbacks: Callbacks
+) : RecyclerView.Adapter<PostAdapter.PostViewHolder>() {
+
+    interface Callbacks {
+        fun onPostClick(post: RustPost)
+        fun onImageClick(post: RustPost)
+        fun onCommentsClick(post: RustPost)
+        fun onVote(post: RustPost, dir: Int)
+        fun onPostMenu(post: RustPost, anchor: View)
+        fun onAuthorClick(author: String)
+        fun onSubredditClick(subreddit: String)
+    }
+
+    class PostViewHolder(view: View) : RecyclerView.ViewHolder(view) {
+        val root: View = view.findViewById(R.id.post_root)
+        val title: TextView = view.findViewById(R.id.title)
+        val selftext: TextView = view.findViewById(R.id.selftext)
+        val subtitle: TextView = view.findViewById(R.id.subtitle)
+        val thumb: ImageView = view.findViewById(R.id.thumb)
+        val voteUp: TextView = view.findViewById(R.id.vote_up)
+        val voteDown: TextView = view.findViewById(R.id.vote_down)
+        val scoreText: TextView = view.findViewById(R.id.score_text)
+        val commentsText: TextView = view.findViewById(R.id.comments_text)
+        val menuBtn: TextView = view.findViewById(R.id.post_menu)
+    }
+
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): PostViewHolder {
+        val view = LayoutInflater.from(parent.context)
+            .inflate(R.layout.item_post, parent, false)
+        return PostViewHolder(view)
+    }
+
+    override fun getItemCount(): Int = posts.size
+
+    override fun onBindViewHolder(holder: PostViewHolder, position: Int) {
+        val post = posts[position]
+        val context = holder.itemView.context
+        val showNsfw = Prefs.showNsfw(context)
+
+        // Title with flair prefix
+        val titleText = buildString {
+            if (post.linkFlairText.isNotEmpty()) append("[${post.linkFlairText}] ")
+            append(post.title)
+        }
+        holder.title.text = titleText
+        if (post.isRead) {
+            holder.title.setTextColor(Color.GRAY)
+        } else {
+            val typed = context.obtainStyledAttributes(
+                intArrayOf(android.R.attr.textColorPrimary)
+            )
+            val primary = typed.getColor(0, Color.WHITE)
+            typed.recycle()
+            holder.title.setTextColor(primary)
+        }
+
+        // Self-text preview (plain text from Rust markdown conversion)
+        if (post.isSelf && post.selftext.isNotEmpty()) {
+            holder.selftext.visibility = View.VISIBLE
+            holder.selftext.text = plainText(post.selftext)
+        } else {
+            holder.selftext.visibility = View.GONE
+        }
+
+        // Thumbnail / inline image preview
+        val imageUrl = post.displayImageUrl
+        val hideImage = post.over18 && !showNsfw || post.spoiler
+        if (imageUrl.isNotEmpty() && !hideImage && !post.isSelf) {
+            holder.thumb.visibility = View.VISIBLE
+            ImageLoader.load(context, imageUrl, holder.thumb)
+            holder.thumb.setOnClickListener { callbacks.onImageClick(post) }
+        } else {
+            holder.thumb.visibility = View.GONE
+            holder.thumb.tag = null
+        }
+
+        // Subtitle: author • subreddit • age • domain • flags
+        holder.subtitle.text = buildString {
+            append("u/").append(post.author)
+            append(" • r/").append(post.subreddit)
+            append(" • ").append(UiHelpers.timeAgoShort(post.createdUtc))
+            if (post.domain.isNotEmpty() && !post.isSelf) append(" • ").append(post.domain)
+            if (post.stickied) append(" • stickied")
+            if (post.over18) append(" • NSFW")
+            if (post.spoiler) append(" • spoiler")
+            if (post.archived) append(" • archived")
+            if (post.saved) append(" • saved")
+            if (post.hidden) append(" • hidden")
+            if (post.distinguished.isNotEmpty()) append(" • ").append(post.distinguished)
+            if (post.authorFlairText.isNotEmpty()) append(" • ").append(post.authorFlairText)
+        }
+        holder.subtitle.setOnClickListener { callbacks.onAuthorClick(post.author) }
+
+        // Vote state colours (up = orangered, down = periwinkle)
+        holder.voteUp.setTextColor(
+            if (post.likes == "up") Color.parseColor("#FF4500")
+            else holder.scoreText.currentTextColor
+        )
+        holder.voteDown.setTextColor(
+            if (post.likes == "down") Color.parseColor("#7193FF")
+            else holder.scoreText.currentTextColor
+        )
+        holder.scoreText.text = UiHelpers.scoreText(post.score)
+        holder.commentsText.text = "${UiHelpers.scoreText(post.numComments.toLong())} comments"
+
+        holder.root.setOnClickListener { callbacks.onPostClick(post) }
+        holder.root.setOnLongClickListener {
+            callbacks.onPostMenu(post, holder.root)
+            true
+        }
+        holder.voteUp.setOnClickListener {
+            callbacks.onVote(post, if (post.likes == "up") 0 else 1)
+        }
+        holder.voteDown.setOnClickListener {
+            callbacks.onVote(post, if (post.likes == "down") 0 else -1)
+        }
+        holder.commentsText.setOnClickListener { callbacks.onCommentsClick(post) }
+        holder.menuBtn.setOnClickListener { callbacks.onPostMenu(post, holder.menuBtn) }
+    }
+
+    private fun plainText(markdown: String): String {
+        // Cached per post id to avoid repeated JNI conversions while scrolling.
+        val cached = plainTextCache[markdown.hashCode()]
+        if (cached != null) return cached
+        val text = RustCore.callString(
+            "markdown.to_text", JSONObject().put("text", markdown), "text"
+        )
+        plainTextCache[markdown.hashCode()] = text
+        return text
+    }
+
+    private companion object {
+        val plainTextCache = object : LinkedHashMap<Int, String>(64, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, String>): Boolean =
+                size > 128
+        }
+    }
+}

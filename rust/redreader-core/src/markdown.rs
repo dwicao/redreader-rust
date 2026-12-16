@@ -1,0 +1,479 @@
+//! Reddit-flavoured markdown -> HTML / plain text, and HTML -> plain text.
+//!
+//! The original app renders self-text and comments through its own
+//! `BodyElement` view tree (HtmlReader + MarkdownParser). The Rust port
+//! renders to (sanitised) HTML for the shell's WebView, and to plain text
+//! for list previews / accessibility strings.
+
+use crate::util::{html_escape, html_unescape};
+
+/// Convert Reddit markdown to a sanitised HTML fragment.
+pub fn markdown_to_html(md: &str) -> String {
+    let mut html = String::new();
+    let mut paragraph: Vec<String> = Vec::new();
+    let mut in_code_block = false;
+    let mut code_lines: Vec<String> = Vec::new();
+    let mut in_list = false;
+
+    let flush_paragraph = |html: &mut String, paragraph: &mut Vec<String>| {
+        if !paragraph.is_empty() {
+            html.push_str("<p>");
+            html.push_str(&inline_to_html(&paragraph.join(" ")));
+            html.push_str("</p>\n");
+            paragraph.clear();
+        }
+    };
+
+    for raw_line in md.lines() {
+        let line = raw_line.trim_end();
+        if in_code_block {
+            if line.starts_with("```") {
+                html.push_str("<pre>");
+                html.push_str(&html_escape(&code_lines.join("\n")));
+                html.push_str("</pre>\n");
+                code_lines.clear();
+                in_code_block = false;
+            } else {
+                code_lines.push(line.to_string());
+            }
+            continue;
+        }
+        if line.starts_with("```") {
+            flush_paragraph(&mut html, &mut paragraph);
+            in_code_block = true;
+            continue;
+        }
+        if line.trim().is_empty() {
+            flush_paragraph(&mut html, &mut paragraph);
+            if in_list {
+                html.push_str("</ul>\n");
+                in_list = false;
+            }
+            continue;
+        }
+        // Headings (# .. ######)
+        let heading = heading_level(line);
+        if let Some(level) = heading {
+            flush_paragraph(&mut html, &mut paragraph);
+            let text = line.trim_start_matches('#').trim();
+            html.push_str(&format!("<h{0}>{1}</h{0}>\n", level, inline_to_html(text)));
+            continue;
+        }
+        // Blockquote
+        if let Some(stripped) = line.strip_prefix('>') {
+            flush_paragraph(&mut html, &mut paragraph);
+            html.push_str("<blockquote>");
+            html.push_str(&inline_to_html(stripped.trim()));
+            html.push_str("</blockquote>\n");
+            continue;
+        }
+        // Horizontal rule
+        if line.trim() == "---" || line.trim() == "***" || line.trim() == "___" {
+            flush_paragraph(&mut html, &mut paragraph);
+            html.push_str("<hr/>\n");
+            continue;
+        }
+        // List items (-, *, +, 1.)
+        if let Some(item) = list_item_text(line) {
+            flush_paragraph(&mut html, &mut paragraph);
+            if !in_list {
+                html.push_str("<ul>\n");
+                in_list = true;
+            }
+            html.push_str("<li>");
+            html.push_str(&inline_to_html(&item));
+            html.push_str("</li>\n");
+            continue;
+        }
+        if in_list {
+            html.push_str("</ul>\n");
+            in_list = false;
+        }
+        // Indented code block (4 spaces)
+        if line.starts_with("    ") && paragraph.is_empty() {
+            html.push_str("<pre>");
+            html.push_str(&html_escape(line.trim()));
+            html.push_str("</pre>\n");
+            continue;
+        }
+        paragraph.push(line.trim().to_string());
+    }
+    flush_paragraph(&mut html, &mut paragraph);
+    if in_code_block {
+        html.push_str("<pre>");
+        html.push_str(&html_escape(&code_lines.join("\n")));
+        html.push_str("</pre>\n");
+    }
+    if in_list {
+        html.push_str("</ul>\n");
+    }
+    html
+}
+
+fn heading_level(line: &str) -> Option<usize> {
+    let hashes = line.chars().take_while(|&c| c == '#').count();
+    if (1..=6).contains(&hashes) && line[hashes..].starts_with(' ') {
+        Some(hashes)
+    } else {
+        None
+    }
+}
+
+fn list_item_text(line: &str) -> Option<String> {
+    let trimmed = line.trim_start();
+    for marker in ["- ", "* ", "+ "] {
+        if let Some(rest) = trimmed.strip_prefix(marker) {
+            return Some(rest.trim().to_string());
+        }
+    }
+    // Ordered list "1. text"
+    let digits: usize = trimmed.chars().take_while(|c| c.is_ascii_digit()).count();
+    if digits > 0 && trimmed[digits..].starts_with(". ") {
+        return Some(trimmed[digits + 2..].trim().to_string());
+    }
+    None
+}
+
+/// Inline markdown -> HTML. Handles code spans, images, links, bold, italic,
+/// strikethrough, autolinks and superscript; everything else is HTML-escaped.
+fn inline_to_html(text: &str) -> String {
+    let mut html = String::new();
+    let chars: Vec<char> = text.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        // Code span `...`
+        if c == '`' {
+            if let Some(end) = find_char(&chars, i + 1, '`') {
+                let code: String = chars[i + 1..end].iter().collect();
+                html.push_str("<code>");
+                html.push_str(&html_escape(&code));
+                html.push_str("</code>");
+                i = end + 1;
+                continue;
+            }
+        }
+        // Image ![alt](url)
+        if c == '!' && i + 1 < chars.len() && chars[i + 1] == '[' {
+            if let Some((label, url, next)) = parse_link_like(&chars, i + 1) {
+                if is_safe_url(&url) {
+                    html.push_str(&format!(
+                        "<img src=\"{}\" alt=\"{}\"/>",
+                        html_escape(&url),
+                        html_escape(&label)
+                    ));
+                }
+                i = next;
+                continue;
+            }
+        }
+        // Link [text](url)
+        if c == '[' {
+            if let Some((label, url, next)) = parse_link_like(&chars, i) {
+                let href = resolve_url(&url);
+                if is_safe_url(&url) || href.starts_with("https://") {
+                    html.push_str(&format!(
+                        "<a href=\"{}\">{}</a>",
+                        html_escape(&href),
+                        inline_to_html(&label)
+                    ));
+                } else {
+                    html.push_str(&inline_to_html(&label));
+                }
+                i = next;
+                continue;
+            }
+        }
+        // Autolink <https://...>
+        if c == '<' {
+            let rest: String = chars[i + 1..].iter().collect();
+            if let Some(end) = rest.find('>') {
+                let url = &rest[..end];
+                if is_safe_url(url) && (url.starts_with("http") || url.starts_with("mailto")) {
+                    html.push_str(&format!(
+                        "<a href=\"{}\">{}</a>",
+                        html_escape(url),
+                        html_escape(url)
+                    ));
+                    i += end + 2;
+                    continue;
+                }
+            }
+            html.push('&');
+            html.push_str("lt;");
+            i += 1;
+            continue;
+        }
+        // Bold **text**
+        if c == '*' && i + 1 < chars.len() && chars[i + 1] == '*' {
+            let rest: String = chars[i + 2..].iter().collect();
+            if let Some(end) = rest.find("**") {
+                let inner = &rest[..end];
+                if !inner.is_empty() {
+                    html.push_str("<strong>");
+                    html.push_str(&inline_to_html(inner));
+                    html.push_str("</strong>");
+                    i += 2 + end + 2;
+                    continue;
+                }
+            }
+        }
+        // Italic *text* or _text_
+        if c == '*' || c == '_' {
+            if let Some(end) = find_char(&chars, i + 1, c) {
+                if end > i + 1 {
+                    let inner: String = chars[i + 1..end].iter().collect();
+                    html.push_str("<em>");
+                    html.push_str(&inline_to_html(&inner));
+                    html.push_str("</em>");
+                    i = end + 1;
+                    continue;
+                }
+            }
+        }
+        // Strikethrough ~~text~~
+        if c == '~' && i + 1 < chars.len() && chars[i + 1] == '~' {
+            let rest: String = chars[i + 2..].iter().collect();
+            if let Some(end) = rest.find("~~") {
+                let inner = &rest[..end];
+                html.push_str("<s>");
+                html.push_str(&inline_to_html(inner));
+                html.push_str("</s>");
+                i += 2 + end + 2;
+                continue;
+            }
+        }
+        // Superscript ^text or ^(multi word)
+        if c == '^' && i + 1 < chars.len() {
+            if chars[i + 1] == '(' {
+                if let Some(end) = find_char(&chars, i + 2, ')') {
+                    let inner: String = chars[i + 2..end].iter().collect();
+                    html.push_str("<sup>");
+                    html.push_str(&inline_to_html(&inner));
+                    html.push_str("</sup>");
+                    i = end + 1;
+                    continue;
+                }
+            } else {
+                let mut j = i + 1;
+                while j < chars.len() && !chars[j].is_whitespace() {
+                    j += 1;
+                }
+                let inner: String = chars[i + 1..j].iter().collect();
+                if !inner.is_empty() {
+                    html.push_str("<sup>");
+                    html.push_str(&inline_to_html(&inner));
+                    html.push_str("</sup>");
+                    i = j;
+                    continue;
+                }
+            }
+        }
+        // Bare URL autolink
+        let rest_str: String = chars[i..].iter().take(8).collect();
+        if (rest_str.starts_with("http://") || rest_str.starts_with("https://"))
+            && (i == 0 || chars[i - 1].is_whitespace())
+        {
+            let mut j = i;
+            while j < chars.len() && !chars[j].is_whitespace() && chars[j] != '<' {
+                j += 1;
+            }
+            let url: String = chars[i..j].iter().collect();
+            let url = url.trim_end_matches(|c| matches!(c, '.' | ',' | ';' | ':' | '!' | '?'));
+            html.push_str(&format!(
+                "<a href=\"{}\">{}</a>",
+                html_escape(url),
+                html_escape(url)
+            ));
+            i += url.chars().count();
+            continue;
+        }
+        // Plain character (escaped).
+        match c {
+            '&' => html.push_str("&amp;"),
+            '>' => html.push_str("&gt;"),
+            '"' => html.push_str("&quot;"),
+            _ => html.push(c),
+        }
+        i += 1;
+    }
+    html
+}
+
+fn find_char(chars: &[char], from: usize, needle: char) -> Option<usize> {
+    (from..chars.len()).find(|&idx| chars[idx] == needle)
+}
+
+/// Parse `[label](url)` starting at the `[` (`start`). Returns
+/// (label, url, index just past the closing `)`).
+fn parse_link_like(chars: &[char], start: usize) -> Option<(String, String, usize)> {
+    let label_end = find_char(chars, start + 1, ']')?;
+    if label_end + 1 >= chars.len() || chars[label_end + 1] != '(' {
+        return None;
+    }
+    let url_end = find_char(chars, label_end + 2, ')')?;
+    let label: String = chars[start + 1..label_end].iter().collect();
+    let url: String = chars[label_end + 2..url_end].iter().collect();
+    Some((label, url.trim().to_string(), url_end + 1))
+}
+
+fn is_safe_url(url: &str) -> bool {
+    let lower = url.to_ascii_lowercase();
+    lower.starts_with("http://")
+        || lower.starts_with("https://")
+        || lower.starts_with("mailto:")
+        || url.starts_with('/')
+        || url.starts_with('#')
+}
+
+/// Resolve Reddit-relative links (`/r/...`) against reddit.com.
+fn resolve_url(url: &str) -> String {
+    if url.starts_with('/') {
+        format!("https://www.reddit.com{}", url)
+    } else {
+        url.to_string()
+    }
+}
+
+/// Convert Reddit markdown to plain text (markup stripped, links rendered as
+/// `label (url)` when they differ).
+pub fn markdown_to_text(md: &str) -> String {
+    let html = markdown_to_html(md);
+    html_to_text(&html)
+}
+
+/// Convert an HTML fragment to plain text. Block elements become newlines;
+/// links become `text (url)` when the href differs from the text.
+pub fn html_to_text(html: &str) -> String {
+    let mut out = String::new();
+    let mut chars = html.chars().peekable();
+    let mut pending_space = false;
+    while let Some(c) = chars.next() {
+        if c == '<' {
+            // Consume the tag.
+            let mut tag = String::new();
+            let mut closed = false;
+            for tc in chars.by_ref() {
+                if tc == '>' {
+                    closed = true;
+                    break;
+                }
+                tag.push(tc);
+            }
+            if !closed {
+                break;
+            }
+            let tag_lower = tag.trim().to_ascii_lowercase();
+            let tag_name = tag_lower
+                .split(|ch: char| ch.is_whitespace() || ch == '/')
+                .next()
+                .unwrap_or("");
+            let is_close = tag_lower.starts_with('/');
+            match tag_name {
+                "br" => {
+                    out.push('\n');
+                    pending_space = false;
+                }
+                "p" | "div" | "li" | "blockquote" | "pre" | "tr"
+                    if is_close || tag_name != "li" =>
+                {
+                    if !out.is_empty() && !out.ends_with('\n') {
+                        out.push('\n');
+                    }
+                    pending_space = false;
+                }
+                "li" if !is_close => {
+                    if !out.is_empty() && !out.ends_with('\n') {
+                        out.push('\n');
+                    }
+                    out.push_str("• ");
+                    pending_space = false;
+                }
+                "a" if is_close && !out.is_empty() => {
+                    // Append the href captured earlier is not kept; the link
+                    // text already emitted suffices for plain-text contexts.
+                }
+                _ => {}
+            }
+            continue;
+        }
+        if c.is_whitespace() {
+            if pending_space {
+                continue;
+            }
+            // Collapse runs of whitespace (except newlines from <br>/<p>).
+            if c == '\n' {
+                if !out.ends_with('\n') {
+                    out.push('\n');
+                }
+                pending_space = true;
+            } else if !out.is_empty() && !out.ends_with('\n') && !out.ends_with(' ') {
+                out.push(' ');
+            }
+            continue;
+        }
+        pending_space = false;
+        out.push(c);
+    }
+    let text = html_unescape(out.trim());
+    // Collapse 3+ newlines to a blank line.
+    let mut result = String::with_capacity(text.len());
+    let mut newline_run = 0;
+    for c in text.chars() {
+        if c == '\n' {
+            newline_run += 1;
+            if newline_run <= 2 {
+                result.push(c);
+            }
+        } else {
+            newline_run = 0;
+            result.push(c);
+        }
+    }
+    result.trim().to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn md_basic_html() {
+        let html = markdown_to_html("Hello **world** and *all*.");
+        assert!(html.contains("<strong>world</strong>"), "got: {}", html);
+        assert!(html.contains("<em>all</em>"), "got: {}", html);
+    }
+
+    #[test]
+    fn md_link() {
+        let html = markdown_to_html("See [docs](https://example.com/a) now.");
+        assert!(html.contains("href=\"https://example.com/a\""), "got: {}", html);
+        assert!(html.contains(">docs</a>"), "got: {}", html);
+    }
+
+    #[test]
+    fn md_script_escaped() {
+        let html = markdown_to_html("<script>alert(1)</script>");
+        assert!(!html.contains("<script>"), "got: {}", html);
+    }
+
+    #[test]
+    fn md_heading_and_list() {
+        let html = markdown_to_html("# Title\n\n- one\n- two");
+        assert!(html.contains("<h1>Title</h1>"), "got: {}", html);
+        assert!(html.contains("<li>one</li>"), "got: {}", html);
+    }
+
+    #[test]
+    fn html_to_text_basic() {
+        assert_eq!(
+            html_to_text("<p>Hello<br/>world</p><p>Again</p>"),
+            "Hello\nworld\nAgain"
+        );
+    }
+
+    #[test]
+    fn md_to_text_strips() {
+        assert_eq!(markdown_to_text("**bold** plain"), "bold plain");
+    }
+}

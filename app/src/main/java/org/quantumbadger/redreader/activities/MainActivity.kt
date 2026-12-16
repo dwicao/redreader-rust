@@ -1,0 +1,275 @@
+package org.quantumbadger.redreader.activities
+
+import android.content.Intent
+import android.os.Bundle
+import android.view.Menu
+import android.view.MenuItem
+import android.widget.EditText
+import androidx.appcompat.app.AlertDialog
+import org.json.JSONObject
+import org.quantumbadger.redreader.AccountManager
+import org.quantumbadger.redreader.Prefs
+import org.quantumbadger.redreader.R
+import org.quantumbadger.redreader.RustCore
+import org.quantumbadger.redreader.UpdateChecker
+import org.quantumbadger.redreader.UiHelpers
+
+/**
+ * Front page (port of the original MainActivity + bezel-menu entries).
+ * Feed switching (front page / popular / all / combination / subreddit)
+ * happens through the overflow menu.
+ */
+class MainActivity : ListingActivity() {
+
+    private var feedKind: String = "frontpage"
+    private var feedSubreddit: String = ""
+
+    override fun returnShowsUp(): Boolean = false
+
+    override fun defaultTitle(): String = when {
+        feedKind == "subreddit" -> "r/$feedSubreddit"
+        feedKind == "combination" -> "r/$feedSubreddit"
+        feedKind == "popular" -> "Popular"
+        feedKind == "all" -> "r/all"
+        else -> "RedReader"
+    }
+
+    override fun buildListingArgs(after: String, count: Int): JSONObject {
+        val args = JSONObject()
+            .put("kind", feedKind)
+            .put("sort", sort)
+            .put("timeFilter", timeFilter)
+            .put("after", after)
+            .put("count", count)
+            .put("limit", Prefs.postCount())
+        if (feedKind == "subreddit" || feedKind == "combination") {
+            args.put("subreddit", feedSubreddit)
+        }
+        return args
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        showFirstRunDialogIfNeeded()
+        UpdateChecker.check(this, manual = false)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        invalidateOptionsMenu()
+    }
+
+    override fun onListingMenu(menu: Menu) {
+        val feed = menu.addSubMenu(0, MENU_FEED, 2, "Feed")
+        feed.add(0, FEED_FRONTPAGE, 0, "Front page")
+        feed.add(0, FEED_POPULAR, 0, "Popular")
+        feed.add(0, FEED_ALL, 0, "r/all")
+        feed.add(0, FEED_GOTO, 0, "Go to subreddit…")
+        feed.add(0, FEED_FAVOURITES, 0, "Favourites…")
+        menu.add(0, MENU_SEARCH_POSTS, 3, "Search posts…")
+        menu.add(0, MENU_SAVED, 4, "Saved posts")
+        menu.add(0, MENU_INBOX, 5, "Inbox").isVisible = AccountManager.isLoggedIn()
+        menu.add(0, MENU_SUBMIT, 6, "Submit a post").isVisible = AccountManager.isLoggedIn()
+        menu.add(0, MENU_SETTINGS, 7, "Settings")
+        menu.add(0, MENU_CHANGELOG, 8, "Changelog")
+        menu.add(0, MENU_ABOUT, 9, "About")
+        val loginTitle = if (AccountManager.isLoggedIn()) {
+            "Log out (${Prefs.username})"
+        } else {
+            "Log in"
+        }
+        menu.add(0, MENU_LOGIN, 10, loginTitle)
+    }
+
+    override fun onListingMenuItem(item: MenuItem): Boolean {
+        return when (item.itemId) {
+            FEED_FRONTPAGE -> { switchFeed("frontpage", ""); true }
+            FEED_POPULAR -> { switchFeed("popular", ""); true }
+            FEED_ALL -> { switchFeed("all", ""); true }
+            FEED_GOTO -> { showGoToSubredditDialog(); true }
+            FEED_FAVOURITES -> { showFavouritesDialog(); true }
+            MENU_SEARCH_POSTS -> { showSearchPostsDialog(); true }
+            MENU_SAVED -> {
+                if (requireLogin()) {
+                    startActivity(PostListingActivity.savedIntent(this))
+                }
+                true
+            }
+            MENU_INBOX -> {
+                startActivity(Intent(this, InboxListingActivity::class.java))
+                true
+            }
+            MENU_SUBMIT -> {
+                startActivity(Intent(this, PostSubmitActivity::class.java))
+                true
+            }
+            MENU_SETTINGS -> {
+                startActivity(
+                    Intent(this, org.quantumbadger.redreader.settings.SettingsActivity::class.java)
+                )
+                true
+            }
+            MENU_CHANGELOG -> {
+                startActivity(Intent(this, ChangelogActivity::class.java))
+                true
+            }
+            MENU_ABOUT -> { showAboutDialog(); true }
+            MENU_LOGIN -> {
+                if (AccountManager.isLoggedIn()) {
+                    AccountManager.logout()
+                    UiHelpers.toast(this, "Logged out")
+                    invalidateOptionsMenu()
+                    loadInitial(fresh = true)
+                } else {
+                    startActivity(Intent(this, OAuthLoginActivity::class.java))
+                }
+                true
+            }
+            else -> false
+        }
+    }
+
+    private fun switchFeed(kind: String, subreddit: String) {
+        feedKind = kind
+        feedSubreddit = subreddit
+        val initial = Prefs.defaultPostSort(this)
+        sort = initial.first
+        timeFilter = initial.second
+        refreshTitle()
+        loadInitial(fresh = true)
+    }
+
+    private fun showGoToSubredditDialog() {
+        val input = EditText(this).apply { hint = "Subreddit name (e.g. android)" }
+        AlertDialog.Builder(this)
+            .setTitle("Go to subreddit")
+            .setView(input)
+            .setPositiveButton("Open") { _, _ ->
+                val name = input.text.toString().trim()
+                    .removePrefix("r/").removePrefix("/")
+                    .substringBefore("/")
+                if (name.isNotEmpty()) switchFeed("subreddit", name)
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun showSearchPostsDialog() {
+        val input = EditText(this).apply { hint = "Search query" }
+        AlertDialog.Builder(this)
+            .setTitle("Search posts")
+            .setView(input)
+            .setPositiveButton("Search") { _, _ ->
+                val query = input.text.toString().trim()
+                if (query.isNotEmpty()) {
+                    startActivity(
+                        PostListingActivity.searchIntent(this, query, null, "relevance")
+                    )
+                }
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun showFavouritesDialog() {
+        val favourites = Prefs.favouriteSubreddits()
+        val items = mutableListOf<String>()
+        items.addAll(favourites)
+        items.add("＋ Add current subreddit…")
+        items.add("＋ Add subreddit by name…")
+        items.add("Popular")
+        items.add("All")
+        AlertDialog.Builder(this)
+            .setTitle("Favourites")
+            .setItems(items.toTypedArray()) { _, which ->
+                when {
+                    which < favourites.size -> switchFeed("subreddit", favourites[which])
+                    items[which].contains("current") -> {
+                        val current = feedSubreddit
+                        if (current.isNotEmpty() && current !in favourites) {
+                            favourites.add(current)
+                            Prefs.setFavouriteSubreddits(favourites)
+                            UiHelpers.toast(this, "Added r/$current to favourites")
+                        } else {
+                            UiHelpers.toast(this, "Open a subreddit first")
+                        }
+                    }
+                    items[which].contains("by name") -> showAddFavouriteDialog()
+                    items[which] == "Popular" -> switchFeed("popular", "")
+                    items[which] == "All" -> switchFeed("all", "")
+                }
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun showAddFavouriteDialog() {
+        val input = EditText(this).apply { hint = "Subreddit name" }
+        AlertDialog.Builder(this)
+            .setTitle("Add favourite")
+            .setView(input)
+            .setPositiveButton("Add") { _, _ ->
+                val name = input.text.toString().trim().removePrefix("r/")
+                if (name.isNotEmpty()) {
+                    val favourites = Prefs.favouriteSubreddits()
+                    if (name !in favourites) favourites.add(name)
+                    Prefs.setFavouriteSubreddits(favourites)
+                }
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun showAboutDialog() {
+        val appVersion = packageManager.getPackageInfo(packageName, 0).versionName
+        val coreVersion = RustCore.coreVersion() ?: "unavailable (libredreader_core.so not loaded)"
+        AlertDialog.Builder(this)
+            .setTitle("About RedReader (Rust port)")
+            .setMessage(
+                "Version $appVersion\n" +
+                    "Rust core: $coreVersion\n\n" +
+                    "A Rust port of RedReader (GPLv3). Reddit JSON parsing, URL " +
+                    "routing, markdown rendering and filtering happen in the Rust " +
+                    "core (libredreader_core.so) over JNI; the Kotlin shell draws " +
+                    "the classic RedReader screens.\n\n" +
+                    "Signed with the AOSP test key, like the Dextop/RedReader " +
+                    "testkey builds."
+            )
+            .setPositiveButton("Check for updates") { _, _ ->
+                UpdateChecker.check(this, manual = true)
+            }
+            .setNeutralButton("GitHub", null)
+            .setNegativeButton(android.R.string.ok, null)
+            .show()
+    }
+
+    private fun showFirstRunDialogIfNeeded() {
+        if (Prefs.prefs.getBoolean("rr_rust_first_run_done", false)) return
+        Prefs.prefs.edit().putBoolean("rr_rust_first_run_done", true).apply()
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.firstrun_login_title))
+            .setMessage(getString(R.string.firstrun_login_message))
+            .setPositiveButton(getString(R.string.firstrun_login_button_now)) { _, _ ->
+                startActivity(Intent(this, OAuthLoginActivity::class.java))
+            }
+            .setNegativeButton(getString(R.string.firstrun_login_button_later), null)
+            .show()
+    }
+
+    companion object {
+        private const val MENU_FEED = 2001
+        private const val FEED_FRONTPAGE = 6001
+        private const val FEED_POPULAR = 6002
+        private const val FEED_ALL = 6003
+        private const val FEED_GOTO = 6004
+        private const val FEED_FAVOURITES = 6005
+        private const val MENU_SEARCH_POSTS = 2002
+        private const val MENU_SAVED = 2003
+        private const val MENU_INBOX = 2004
+        private const val MENU_SUBMIT = 2005
+        private const val MENU_SETTINGS = 2006
+        private const val MENU_CHANGELOG = 2007
+        private const val MENU_ABOUT = 2008
+        private const val MENU_LOGIN = 2009
+    }
+}

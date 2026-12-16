@@ -1,0 +1,21 @@
+[package]
+name = "redreader-core"
+version = "1.63.1"
+edition = "2021"
+description = "Rust core for RedReader (Rust port): Reddit JSON parsing, URL routing, markdown/HTML rendering, post filtering, time formatting and OAuth helpers, exposed to the Kotlin shell via JNI."
+license = "GPL-3.0-or-later"
+
+[lib]
+name = "redreader_core"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+serde_json = "1"
+jni = "0.22"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+# panic=unwind (default) so the JNI boundary can never abort the host process
+# on an unexpected panic in a future code path.
