@@ -23,7 +23,7 @@ pub fn url_encode(s: &str) -> String {
 fn hex_digit(n: u8) -> char {
     match n {
         0..=9 => (b'0' + n) as char,
-        10..=15 => (b'a' + n - 10) as char,
+        10..=15 => (b'A' + n - 10) as char,
         _ => '?',
     }
 }
