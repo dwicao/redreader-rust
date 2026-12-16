@@ -6,6 +6,7 @@ import org.json.JSONObject
 import org.quantumbadger.redreader.ImageLoader
 import org.quantumbadger.redreader.Prefs
 import org.quantumbadger.redreader.RedditApi
+import org.quantumbadger.redreader.RedditApiException
 import org.quantumbadger.redreader.UiHelpers
 import java.net.HttpURLConnection
 import java.net.URL

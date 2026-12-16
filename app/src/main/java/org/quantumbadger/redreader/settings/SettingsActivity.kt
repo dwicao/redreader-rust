@@ -74,7 +74,8 @@ class SettingsActivity : BaseActivity() {
             preferenceScreen = null
             setPreferencesFromResource(R.xml.prefs_root, null)
             wirePreferences()
-            activity?.supportActionBar?.title = "Settings"
+            (activity as? androidx.appcompat.app.AppCompatActivity)
+                ?.supportActionBar?.title = "Settings"
         }
 
         private fun showScreen(xmlRes: Int, title: String) {
@@ -82,7 +83,8 @@ class SettingsActivity : BaseActivity() {
             preferenceScreen = null
             setPreferencesFromResource(xmlRes, null)
             wirePreferences()
-            activity?.supportActionBar?.title = title
+            (activity as? androidx.appcompat.app.AppCompatActivity)
+                ?.supportActionBar?.title = title
         }
 
         private fun screenForKey(key: String): Pair<Int, String>? {
@@ -146,8 +148,8 @@ class SettingsActivity : BaseActivity() {
                     pref.summaryProvider = ListPreference.SimpleSummaryProvider.getInstance()
                 }
                 is MultiSelectListPreference -> {
-                    pref.summaryProvider =
-                        MultiSelectListPreference.SimpleSummaryProvider.getInstance()
+                    // No SimpleSummaryProvider for multi-select in
+                    // androidx.preference; leave summary unset.
                 }
             }
             pref.setOnPreferenceClickListener {

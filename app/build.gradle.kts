@@ -86,7 +86,9 @@ configure<ApplicationExtension> {
     defaultConfig {
         applicationId = "org.quantumbadger.redreader"
         minSdk {
-            version = release(21)
+            // Material 1.14 requires API 23 (manifest merger enforces it);
+            // the Java original targeted 21 with older libraries.
+            version = release(23)
         }
         targetSdk {
             version = release(36)

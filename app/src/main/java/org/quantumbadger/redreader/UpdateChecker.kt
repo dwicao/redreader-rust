@@ -7,6 +7,8 @@ import android.os.Build
 import android.provider.Settings
 import androidx.appcompat.app.AlertDialog
 import androidx.core.content.FileProvider
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -27,9 +29,8 @@ object UpdateChecker {
         "https://raw.githubusercontent.com/dwicao/redreader-rust/main/version.json"
 
     fun check(activity: Activity, manual: Boolean) {
-        val scope = (activity as? androidx.lifecycle.LifecycleOwner)?.let {
-            androidx.lifecycle.LifecycleOwnerKt.getLifecycleScope(it)
-        } ?: CoroutineScope(Dispatchers.Main)
+        val scope = (activity as? LifecycleOwner)?.lifecycleScope
+            ?: CoroutineScope(Dispatchers.Main)
         scope.launch {
             try {
                 val text = withContext(Dispatchers.IO) {
@@ -82,9 +83,7 @@ object UpdateChecker {
             runCatching { activity.startActivity(intent) }
             return
         }
-        val scope = androidx.lifecycle.LifecycleOwnerKt.getLifecycleScope(
-            activity as androidx.lifecycle.LifecycleOwner
-        )
+        val scope = (activity as LifecycleOwner).lifecycleScope
         scope.launch {
             UiHelpers.toast(activity, "Downloading update…")
             try {

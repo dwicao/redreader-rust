@@ -180,7 +180,7 @@ object Prefs {
         (prefs.getString(KEY_HIDDEN_POSTS, "") ?: "").split("\n").filter { it.isNotEmpty() }.toSet()
 
     fun hidePost(id: String) {
-        val next = (hiddenPostIds() + id).takeLast(2000)
+        val next = (hiddenPostIds() + id).toList().takeLast(2000)
         prefs.edit().putString(KEY_HIDDEN_POSTS, next.joinToString("\n")).apply()
     }
 
@@ -189,7 +189,7 @@ object Prefs {
 
     fun markPostRead(id: String) {
         if (!markPostsAsReadCached) return
-        val next = (readPostIds() + id).takeLast(5000)
+        val next = (readPostIds() + id).toList().takeLast(5000)
         prefs.edit().putString(KEY_READ_POSTS, next.joinToString("\n")).apply()
     }
 
