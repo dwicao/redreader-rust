@@ -2210,4 +2210,19 @@
 	<string name="action_custom_subreddits_manage_count">Custom subreddits (%1$d)</string>
 	<string name="action_custom_subreddit_add_to">Add to %1$s</string>
 	<string name="action_custom_subreddit_remove_from">Remove from %1$s</string>
+
+    <!-- Default-locale strings for translations that ship without an
+         English default in this source snapshot (lintVitalRelease
+         MissingTranslation). Text mirrors the existing translations. -->
+    <string name="accessibility_subtitle_points_withperiod">Score: %d.</string>
+    <string name="backup_preferences_error_old_android_message">This feature requires Android 4.4 or higher.</string>
+    <string name="backup_preferences_error_old_android_title">Android version too old</string>
+    <string name="inline_preview_prompt_keep_showing">Keep showing</string>
+    <string name="inline_preview_prompt_message">Keep showing inline image previews like the one above? You can change this any time in Settings.</string>
+    <string name="inline_preview_prompt_title">Image previews</string>
+    <string name="inline_preview_prompt_turn_off">Turn off</string>
+    <string name="mainmenu_random">Random subreddit</string>
+    <string name="mainmenu_random_nsfw">Random NSFW subreddit</string>
+    <string name="pref_menus_show_random_main_menu_title">Show /r/random in the main menu</string>
+    <string name="pref_not_supported_before_lollipop">Not supported before Android Lollipop</string>
 </resources>
