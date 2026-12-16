@@ -119,8 +119,11 @@ pub fn normalize_post(d: &Value) -> Value {
         .and_then(|r| r.as_array())
         .map(|arr| {
             arr.iter()
-                .filter_map(|r| r.get("url").and_then(|x| x.as_str()))
-                .map(|u| Value::String(u.to_string()))
+                .filter_map(|r| {
+                    r.get("url")
+                        .and_then(|x| x.as_str())
+                        .map(|u| json!({"url": u, "width": i64_of(r, "width"), "height": i64_of(r, "height")}))
+                })
                 .collect()
         })
         .unwrap_or_default();

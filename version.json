@@ -1,9 +1,9 @@
 {
-  "version": "1.63-rust2",
-  "versionCode": 170,
-  "tag": "v1.63-rust2",
-  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.63-rust2/RedReaderRust-v1.63-rust2.apk",
+  "version": "1.63-rust3",
+  "versionCode": 171,
+  "tag": "v1.63-rust3",
+  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.63-rust3/RedReaderRust-v1.63-rust3.apk",
   "sha256": "",
   "size": 0,
-  "releaseNotes": "Fixes: action-bar/menu colours now follow light/dark themes (were always white); post-layout preference (List/Grid 2-4 columns) now takes effect."
+  "releaseNotes": "Thumbnails: sharp full-width images at natural aspect (no crop, no blur), chosen by column width; grid view gap is now 0."
 }

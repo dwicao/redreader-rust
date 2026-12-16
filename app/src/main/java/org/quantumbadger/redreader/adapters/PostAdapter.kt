@@ -44,6 +44,7 @@ class PostAdapter(
         val scoreText: TextView = view.findViewById(R.id.score_text)
         val commentsText: TextView = view.findViewById(R.id.comments_text)
         val menuBtn: TextView = view.findViewById(R.id.post_menu)
+        val divider: View = view.findViewById(R.id.divider)
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): PostViewHolder {
@@ -58,6 +59,22 @@ class PostAdapter(
         val post = posts[position]
         val context = holder.itemView.context
         val showNsfw = Prefs.showNsfw(context)
+
+        // Grid (compact) rows: zero horizontal gap — no side padding, no
+        // divider, tight vertical padding. List rows keep the airy padding.
+        val density = context.resources.displayMetrics.density
+        if (compact) {
+            holder.root.setPaddingRelative(
+                0, (4 * density).toInt(), 0, (4 * density).toInt()
+            )
+            holder.divider.visibility = View.GONE
+        } else {
+            holder.root.setPaddingRelative(
+                (12 * density).toInt(), (10 * density).toInt(),
+                (12 * density).toInt(), (10 * density).toInt()
+            )
+            holder.divider.visibility = View.VISIBLE
+        }
 
         // Title with flair prefix
         val titleText = buildString {
@@ -84,15 +101,16 @@ class PostAdapter(
             holder.selftext.visibility = View.GONE
         }
 
-        // Thumbnail / inline image preview
-        val imageUrl = post.displayImageUrl
+        // Thumbnail / inline image preview: full-width at natural aspect
+        // (wrap_content + adjustViewBounds in item_post.xml — no crop).
+        // Source is picked by target width so it stays sharp instead of
+        // upscaling Reddit's tiny thumbnail.
+        val targetWidthPx = holder.thumb.width.takeIf { it > 0 }
+            ?: context.resources.displayMetrics.widthPixels
+        val imageUrl = bestImageUrl(post, targetWidthPx)
         val hideImage = post.over18 && !showNsfw || post.spoiler
         if (imageUrl.isNotEmpty() && !hideImage && !post.isSelf) {
             holder.thumb.visibility = View.VISIBLE
-            val thumbHeightDp = if (compact) 96 else 160
-            holder.thumb.layoutParams = holder.thumb.layoutParams.apply {
-                height = (thumbHeightDp * context.resources.displayMetrics.density).toInt()
-            }
             ImageLoader.load(context, imageUrl, holder.thumb)
             holder.thumb.setOnClickListener { callbacks.onImageClick(post) }
         } else {
@@ -142,6 +160,22 @@ class PostAdapter(
         }
         holder.commentsText.setOnClickListener { callbacks.onCommentsClick(post) }
         holder.menuBtn.setOnClickListener { callbacks.onPostMenu(post, holder.menuBtn) }
+    }
+
+    /**
+     * Sharpest sensible source for [targetWidthPx]: gallery item, else the
+     * smallest preview resolution at least as wide as the target (else the
+     * largest), else the full preview, else Reddit's small thumbnail.
+     */
+    private fun bestImageUrl(post: RustPost, targetWidthPx: Int): String {
+        if (post.isGallery) return post.galleryItems.firstOrNull()?.url ?: ""
+        val details = post.previewResolutionDetails
+        if (details.isNotEmpty()) {
+            details.firstOrNull { it.width >= targetWidthPx }?.let { return it.url }
+            details.lastOrNull()?.let { return it.url }
+        }
+        if (post.previewSource.isNotEmpty()) return post.previewSource
+        return post.thumbnail
     }
 
     private fun plainText(markdown: String): String {

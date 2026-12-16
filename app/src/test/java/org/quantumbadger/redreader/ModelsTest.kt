@@ -46,6 +46,26 @@ class ModelsTest {
     }
 
     @Test
+    fun previewResolutionDetailsParseWidths() {
+        val json = JSONObject(
+            """
+            {"kind":"post","id":"p2","name":"t3_p2","title":"T","author":"u",
+             "subreddit":"android","numComments":0,"score":1,"createdUtc":1700000000.0,
+             "previewSource":"https://i.redd.it/full.jpg",
+             "previewResolutions":[
+               {"url":"https://i.redd.it/108.jpg","width":108,"height":81},
+               {"url":"https://i.redd.it/540.jpg","width":540,"height":405},
+               {"url":"https://i.redd.it/1080.jpg","width":1080,"height":810}]}
+            """.trimIndent()
+        )
+        val post = RustPost.fromJson(json)
+        assertEquals(3, post.previewResolutionDetails.size)
+        assertEquals(540, post.previewResolutionDetails[1].width)
+        assertEquals("https://i.redd.it/540.jpg", post.previewResolutionDetails[1].url)
+        assertEquals(3, post.previewResolutions.size)
+    }
+
+    @Test
     fun splitSortSplitsTimeFilter() {
         assertEquals("controversial" to "week", Prefs.splitSort("controversial_week"))
         assertEquals("hot" to "", Prefs.splitSort("hot"))

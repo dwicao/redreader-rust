@@ -40,7 +40,9 @@ object ImageLoader {
             return
         }
         executor.execute {
-            val bitmap = loadBitmap(context, url, 1024) ?: return@execute
+            // Thumbnails render full-width at natural aspect; decode up to
+            // 2048px so full-screen-width rows stay sharp.
+            val bitmap = loadBitmap(context, url, 2048) ?: return@execute
             memoryCache.put(url, bitmap)
             mainHandler.post {
                 if (view.tag == url) view.setImageBitmap(bitmap)
