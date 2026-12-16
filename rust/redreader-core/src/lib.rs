@@ -6,6 +6,10 @@
 //!
 //! On error the result JSON is `{"error": "..."}`.
 
+// The normalised-object literals in models.rs use ~40-key json!({...})
+// blocks, whose tt-muncher expansion exceeds the default recursion limit.
+#![recursion_limit = "512"]
+
 pub mod filter;
 pub mod markdown;
 pub mod models;
