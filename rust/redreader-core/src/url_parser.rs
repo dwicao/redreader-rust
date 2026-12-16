@@ -213,7 +213,7 @@ fn classify(seg: &[String], parsed: &ParsedUrl, unwrapped: &str) -> Option<Value
     }
     // /comments/<postId>[/<slug>[/<commentId>]]
     if seg.len() >= 2 && seg[0] == "comments" && looks_like_reddit_id(&seg[1]) {
-        return Some(post_comments_json(null, &seg[1], seg.get(3), parsed));
+        return Some(post_comments_json(None, &seg[1], seg.get(3), parsed));
     }
     // /search
     if seg.len() == 1 && seg[0] == "search" {
@@ -485,7 +485,7 @@ pub fn listing_path(args: &Value) -> String {
     format!("{}?{}", base, params.join("&"))
 }
 
-fn ok_sort(sort: &str, default: &str) -> &str {
+fn ok_sort<'a>(sort: &'a str, default: &'a str) -> &'a str {
     if POST_SORTS.contains(&sort) {
         sort
     } else {

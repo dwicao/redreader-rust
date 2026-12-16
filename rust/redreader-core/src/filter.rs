@@ -21,6 +21,10 @@ fn str_set(v: &Value, key: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
+fn get_str<'a>(p: &'a Value, k: &str) -> &'a str {
+    p.get(k).and_then(|x| x.as_str()).unwrap_or("")
+}
+
 fn flag(v: &Value, key: &str) -> bool {
     v.get(key).and_then(|x| x.as_bool()).unwrap_or(false)
 }
@@ -42,8 +46,6 @@ pub fn filter_posts(posts: &Value, settings: &Value) -> Value {
     let min_score = settings.get("minScore").and_then(|x| x.as_i64()).unwrap_or(0);
     // User-submitted hidden ids (hidden posts are filtered locally too).
     let hidden_ids = str_set(settings, "hiddenIds");
-
-    let get_str = |p: &Value, k: &str| p.get(k).and_then(|x| x.as_str()).unwrap_or("");
 
     let mut kept = Vec::new();
     let mut hidden = 0i64;
