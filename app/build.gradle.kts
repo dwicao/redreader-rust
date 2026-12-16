@@ -78,7 +78,9 @@ tasks.matching { it.name.startsWith("merge") && it.name.contains("NativeLibs") }
 configure<ApplicationExtension> {
     namespace = "org.quantumbadger.redreader"
     compileSdk {
-        version = release(36)
+        version = release(37) {
+            minorApiLevel = 2
+        }
     }
 
     defaultConfig {
