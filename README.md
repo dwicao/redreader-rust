@@ -67,6 +67,8 @@ changelog, bug report, boot/notification/cache receivers, self-update).
 
 Divergences from the Java original:
 
+- `minSdk` is 23 (Material 1.14's manifest requirement); the Java
+  original targeted 21 with older libraries.
 - Video posts and `.mp4`/`.webm` links open in an external player/browser
   instead of the in-app ExoPlayer; animated GIFs render in a WebView.
 - The GL image viewer is replaced by a pinch-zoom `ImageView`.
