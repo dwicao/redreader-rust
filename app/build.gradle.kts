@@ -2,8 +2,10 @@ import com.android.build.api.dsl.ApplicationExtension
 import java.io.File
 
 plugins {
+    // AGP 9.x has built-in Kotlin support; applying org.jetbrains.kotlin.android
+    // is an error there (Kotlin version is pinned via the root buildscript
+    // classpath + gradle/libs.versions.toml, same as Dextop-rust).
     alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.android)
 }
 
 java {
