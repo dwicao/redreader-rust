@@ -501,7 +501,7 @@ mod tests {
     fn md_nested_image_link() {
         // Reddit's embedded-image form: preview inside a link to the full image.
         let html = markdown_to_html(
-            "![![alt](https://preview.redd.it/x.jpg?width=1080)](https://i.redd.it/y.jpg)",
+            "[![alt](https://preview.redd.it/x.jpg?width=1080)](https://i.redd.it/y.jpg)",
         );
         assert!(
             html.contains("<a href=\"https://i.redd.it/y.jpg\">"),
