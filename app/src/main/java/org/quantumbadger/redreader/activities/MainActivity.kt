@@ -181,7 +181,7 @@ class MainActivity : ListingActivity() {
             .setNegativeButton(android.R.string.cancel, null)
             .show()
         // Long-press an entry to delete it.
-        dialog.listView.setOnItemLongClickListener { _, position, _, _ ->
+        dialog.listView.setOnItemLongClickListener { _, _, position, _ ->
             if (position < customs.size) {
                 val removed = customs.removeAt(position)
                 Prefs.setCustomSubreddits(customs)
