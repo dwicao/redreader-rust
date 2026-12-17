@@ -29,8 +29,10 @@ import androidx.media3.ui.PlayerView
 import org.quantumbadger.redreader.BaseActivity
 import org.quantumbadger.redreader.CrashLog
 import org.quantumbadger.redreader.ImageLoader
+import org.json.JSONObject
 import org.quantumbadger.redreader.LinkHandler
 import org.quantumbadger.redreader.R
+import org.quantumbadger.redreader.RustCore
 import org.quantumbadger.redreader.UiHelpers
 
 /**
@@ -157,13 +159,16 @@ class ImageViewActivity : BaseActivity() {
     ): Boolean {
         if (galleryUrls.size <= 1 || scale > 1f) return false
         val startX = e1?.x ?: return false
-        val dx = e2.x - startX
-        val dy = e2.y - e1.y
-        if (abs(dx) < 200f || abs(dx) < abs(dy) * 1.5f || abs(velocityX) < 200f) {
-            return false
-        }
-        // Finger moved left -> next page; right -> previous page.
-        return goToPage(if (dx < 0) currentIndex + 1 else currentIndex - 1)
+        // Fling classification (distance/angle/velocity) lives in Rust.
+        val page = RustCore.call(
+            "viewer.swipe_page",
+            JSONObject()
+                .put("dx", (e2.x - startX).toDouble())
+                .put("dy", (e2.y - e1.y).toDouble())
+                .put("velocityX", velocityX.toDouble())
+        ).optInt("page")
+        if (page == 0) return false
+        return goToPage(currentIndex + page)
     }
 
     /** Fling detector fed from the WebView (without consuming touches). */

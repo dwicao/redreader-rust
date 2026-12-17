@@ -208,15 +208,10 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
      * every append (chain-fill for short/filtered pages).
      */
     private fun maybeLoadNextPage(recyclerView: RecyclerView, fromChain: Boolean = false) {
-        if (loading || afterCursor == null) return
-        // Bound automated chain-fetches (heavily filtered lists would
-        // otherwise fetch page after page while the user stands still).
-        if (fromChain && chainFetchCount >= 5) return
         // Read the current manager (may have been swapped by the
         // post-layout preference in onResume).
         val manager = recyclerView.layoutManager ?: return
         val total = manager.itemCount
-        if (total <= 0) return
         val lastVisible: Int
         val visibleCount: Int
         when (manager) {
@@ -235,10 +230,20 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
             }
             else -> return
         }
-        if (UiHelpers.shouldLoadNextPage(total, lastVisible, visibleCount)) {
-            if (fromChain) chainFetchCount++
-            loadNextPage()
-        }
+        // Gate (loading/cursor/chain-cap/prefetch) is decided in Rust.
+        val gate = RustCore.call(
+            "listing.chain_gate",
+            JSONObject()
+                .put("loading", loading)
+                .put("hasAfter", afterCursor != null)
+                .put("fromChain", fromChain)
+                .put("chainCount", chainFetchCount)
+                .put("total", total)
+                .put("lastVisible", lastVisible)
+                .put("visibleCount", visibleCount)
+        )
+        chainFetchCount = gate.optInt("chainCount", chainFetchCount)
+        if (gate.optBoolean("load")) loadNextPage()
     }
 
     private fun loadPage(fresh: Boolean, showRefresh: Boolean) {

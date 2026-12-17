@@ -35,19 +35,18 @@ class MainActivity : ListingActivity() {
         else -> "RedReader"
     }
 
-    override fun buildListingArgs(after: String, count: Int): JSONObject {
-        val args = JSONObject()
-            .put("kind", feedKind)
-            .put("sort", sort)
-            .put("timeFilter", timeFilter)
-            .put("after", after)
-            .put("count", count)
-            .put("limit", Prefs.postCount())
-        if (feedKind == "subreddit" || feedKind == "combination") {
-            args.put("subreddit", feedSubreddit)
-        }
-        return args
-    }
+    override fun buildListingArgs(after: String, count: Int): JSONObject =
+        RustCore.call(
+            "url.listing_args",
+            JSONObject()
+                .put("mode", feedKind)
+                .put("subreddit", feedSubreddit)
+                .put("sort", sort)
+                .put("timeFilter", timeFilter)
+                .put("after", after)
+                .put("count", count)
+                .put("limit", Prefs.postCount())
+        ).optJSONObject("args") ?: JSONObject()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

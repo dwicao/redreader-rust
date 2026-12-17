@@ -105,6 +105,7 @@ pub fn dispatch(method: &str, args: &Value) -> Result<Value, String> {
             Ok(json!({"path": url_parser::gallery_path(&arg_str(args, "galleryId")?)}))
         }
         "url.route" => Ok(url_parser::route_url(&arg_str(args, "url")?)),
+        "url.listing_args" => Ok(json!({"args": url_parser::listing_args(args)})),
 
         // --- Markdown / HTML ---
         "markdown.to_html" => Ok(json!({"html": markdown::markdown_to_html(&arg_str(args, "text")?)})),
@@ -535,6 +536,28 @@ pub fn dispatch(method: &str, args: &Value) -> Result<Value, String> {
             "text": crashlog::crash_name(
                 arg_i64_default(args, "epochMs", 0),
                 arg_i64_default(args, "offsetSec", 0)
+            )
+        })),
+        "util.contrast_color" => Ok(json!({
+            "color": util::contrast_color(arg_i64_default(args, "background", 0))
+        })),
+        "listing.chain_gate" => {
+            let (load, chain_count) = util::chain_gate(
+                args.get("loading").and_then(|v| v.as_bool()).unwrap_or(false),
+                args.get("hasAfter").and_then(|v| v.as_bool()).unwrap_or(false),
+                args.get("fromChain").and_then(|v| v.as_bool()).unwrap_or(false),
+                arg_i64_default(args, "chainCount", 0),
+                arg_i64_default(args, "total", 0),
+                arg_i64_default(args, "lastVisible", -1),
+                arg_i64_default(args, "visibleCount", 0),
+            );
+            Ok(json!({"load": load, "chainCount": chain_count}))
+        }
+        "viewer.swipe_page" => Ok(json!({
+            "page": util::swipe_page(
+                arg_f64_default(args, "dx", 0.0),
+                arg_f64_default(args, "dy", 0.0),
+                arg_f64_default(args, "velocityX", 0.0)
             )
         })),
         "crashlog.report" => Ok(json!({

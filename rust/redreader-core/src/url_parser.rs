@@ -549,6 +549,49 @@ pub fn gallery_path(gallery_id: &str) -> String {
     format!("/gallery/{}.json?raw_json=1", url_encode(gallery_id))
 }
 
+/// Builds the listing-args object consumed by `listing_path` from typed
+/// shell parameters (mode + sort/after/count/limit + mode-specific fields).
+pub fn listing_args(args: &Value) -> Value {
+    let get = |k: &str| args.get(k).and_then(|v| v.as_str()).unwrap_or("");
+    let geti = |k: &str| args.get(k).and_then(|v| v.as_i64()).unwrap_or(0);
+    let mut out = json!({
+        "sort": get("sort"),
+        "timeFilter": get("timeFilter"),
+        "after": get("after"),
+        "count": geti("count"),
+        "limit": geti("limit"),
+    });
+    match get("mode") {
+        "frontpage" | "popular" | "all" | "saved" => {
+            out["kind"] = json!(get("mode"));
+        }
+        "subreddit" | "combination" => {
+            out["kind"] = json!(get("mode"));
+            out["subreddit"] = json!(get("subreddit"));
+        }
+        "multireddit" => {
+            out["kind"] = json!("multireddit");
+            out["username"] = json!(get("username"));
+            out["multiName"] = json!(get("multiName"));
+        }
+        "search" => {
+            out["kind"] = json!("search_posts");
+            out["query"] = json!(get("query"));
+            out["subreddit"] = json!(get("subreddit"));
+        }
+        "user_posts" | "user_comments" | "user_overview" | "user_saved"
+        | "user_hidden" | "user_upvoted" | "user_downvoted" => {
+            out["kind"] = json!(get("mode"));
+            out["username"] = json!(get("username"));
+        }
+        _ => {
+            out["kind"] = json!("subreddit");
+            out["subreddit"] = json!(get("subreddit"));
+        }
+    }
+    out
+}
+
 /// Full routing decision for a URL (the shell executes the returned
 /// route; defaults for sort/tab/etc. are already applied here).
 /// Routes: external | none | frontpage | subreddit | post_comments |
@@ -757,6 +800,48 @@ mod tests {
         assert!(p.contains("after=t3_x"), "got {}", p);
         let p = listing_path(&json!({"kind":"frontpage"}));
         assert!(p.starts_with("/best.json"), "got {}", p);
+    }
+
+    #[test]
+    fn listing_args_modes() {
+        let base = json!({"sort":"new","timeFilter":"","after":"t3_x","count":25,"limit":50});
+        let mut a = base.clone();
+        a["mode"] = json!("frontpage");
+        let out = listing_args(&a);
+        assert_eq!(out["kind"], "frontpage");
+        assert_eq!(out["sort"], "new");
+        assert_eq!(out["after"], "t3_x");
+        assert_eq!(out["limit"], 50);
+
+        let mut a = base.clone();
+        a["mode"] = json!("combination");
+        a["subreddit"] = json!("pics+funny");
+        let out = listing_args(&a);
+        assert_eq!(out["kind"], "combination");
+        assert_eq!(out["subreddit"], "pics+funny");
+
+        let mut a = base.clone();
+        a["mode"] = json!("search");
+        a["query"] = json!("hello");
+        a["subreddit"] = json!("android");
+        let out = listing_args(&a);
+        assert_eq!(out["kind"], "search_posts");
+        assert_eq!(out["query"], "hello");
+        assert_eq!(out["subreddit"], "android");
+
+        let mut a = base.clone();
+        a["mode"] = json!("user_saved");
+        a["username"] = json!("spez");
+        let out = listing_args(&a);
+        assert_eq!(out["kind"], "user_saved");
+        assert_eq!(out["username"], "spez");
+
+        let mut a = base.clone();
+        a["mode"] = json!("something_else");
+        a["subreddit"] = json!("android");
+        let out = listing_args(&a);
+        assert_eq!(out["kind"], "subreddit");
+        assert_eq!(out["subreddit"], "android");
     }
 
     #[test]

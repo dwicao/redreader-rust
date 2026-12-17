@@ -622,12 +622,11 @@ abstract class BaseActivity : AppCompatActivity() {
         return color
     }
 
-    private fun contrastColor(background: Int): Int {
-        val luminance = (0.299 * Color.red(background) +
-            0.587 * Color.green(background) +
-            0.114 * Color.blue(background)) / 255.0
-        return if (luminance > 0.55) Color.BLACK else Color.WHITE
-    }
+    private fun contrastColor(background: Int): Int =
+        RustCore.call(
+            "util.contrast_color",
+            JSONObject().put("background", background.toLong() and 0xFFFFFFFFL)
+        ).optLong("color").toInt()
 
     /** Runs [block] on IO, then [ui] on the main thread. Errors go to [onError]. */
     fun <T> apiCall(

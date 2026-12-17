@@ -1,9 +1,9 @@
 {
-  "version": "1.63-rust18",
-  "versionCode": 186,
-  "tag": "v1.63-rust18",
-  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.63-rust18/RedReaderRust-v1.63-rust18.apk",
+  "version": "1.63-rust19",
+  "versionCode": 187,
+  "tag": "v1.63-rust19",
+  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.63-rust19/RedReaderRust-v1.63-rust19.apk",
   "sha256": "",
   "size": 0,
-  "releaseNotes": "Phase 3 of the Rust-coverage audit: crash-log formatting (timestamps, file names, report) in a new Rust crashlog module; SHA-256 cache keys, cache freshness, bitmap sample size and cache extensions, best-thumbnail selection and thumb height, post subtitle / comment header text building, the HTML reader document template, and the toolbar hide/show decision now live in the Rust core with tests. Kotlin keeps Android file/MediaStore IO, bitmap decode, and view animation. Rust share: 57.0% of the logic layer, 32.8% of all production lines."
+  "releaseNotes": "Coverage squeeze: infinite-scroll chain-fetch gating, listing-args building for both listing screens, gallery swipe classification, and toolbar contrast-color choice now live in the Rust core with tests. Rust share: 57.7% of the logic layer, 33.5% of all production lines. The remaining Kotlin is Android-framework glue (views, intents, MediaStore/file IO, bitmap decode) plus thin JNI wrappers and data-class definitions, which is the floor for this hybrid architecture."
 }

@@ -642,6 +642,61 @@ pub fn toolbar_action(
     }
 }
 
+/// Black or white foreground with adequate contrast on `background`
+/// (0xAARRGGBB input, same encoding output): luminance threshold 0.55.
+pub fn contrast_color(background: i64) -> i64 {
+    let r = ((background >> 16) & 0xFF) as f64;
+    let g = ((background >> 8) & 0xFF) as f64;
+    let b = (background & 0xFF) as f64;
+    let luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255.0;
+    if luminance > 0.55 {
+        0xFF00_0000
+    } else {
+        0xFFFF_FFFF
+    }
+}
+
+/// Infinite-scroll chain-fill gate: whether to fetch the next page now,
+/// and the updated chain-fetch counter. Mirrors the ListingActivity
+/// guards (loading / no cursor / chain cap of 5 / prefetch threshold).
+pub fn chain_gate(
+    loading: bool,
+    has_after: bool,
+    from_chain: bool,
+    chain_count: i64,
+    total: i64,
+    last_visible: i64,
+    visible_count: i64,
+) -> (bool, i64) {
+    if loading || !has_after {
+        return (false, chain_count);
+    }
+    if from_chain && chain_count >= 5 {
+        return (false, chain_count);
+    }
+    if total <= 0 {
+        return (false, chain_count);
+    }
+    if should_load_next_page(total, last_visible, visible_count) {
+        let next = if from_chain { chain_count + 1 } else { chain_count };
+        (true, next)
+    } else {
+        (false, chain_count)
+    }
+}
+
+/// Gallery swipe decision: +1 = next page (finger moved left),
+/// -1 = previous page, 0 = not a page-changing fling.
+pub fn swipe_page(dx: f64, dy: f64, velocity_x: f64) -> i64 {
+    if dx.abs() < 200.0 || dx.abs() < dy.abs() * 1.5 || velocity_x.abs() < 200.0 {
+        0
+    } else if dx < 0.0 {
+        1
+    } else {
+        -1
+    }
+}
+
 /// Serializes custom-subreddit entries as a JSON array string.
 pub fn serialize_custom_subs(entries: &[Value]) -> String {
     let cleaned: Vec<Value> = entries
@@ -915,6 +970,32 @@ mod tests {
         assert_eq!(toolbar_action(-30, true, true, -30, 48), ("show", 0, false));
         assert_eq!(toolbar_action(10, true, false, 10, 48), ("none", 20, false));
         assert_eq!(toolbar_action(5, false, true, 0, 48), ("show", 0, false));
+    }
+
+    #[test]
+    fn contrast_chain_swipe_cases() {
+        // White background -> black text; black background -> white text.
+        assert_eq!(contrast_color(0xFFFF_FFFF), 0xFF00_0000);
+        assert_eq!(contrast_color(0xFF00_0000), 0xFFFF_FFFF);
+        // Mid grey #777: luminance 119/255 ≈ 0.467 -> white.
+        assert_eq!(contrast_color(0xFF77_7777), 0xFFFF_FFFF);
+        // Light grey #CCC: 204/255 = 0.8 -> black.
+        assert_eq!(contrast_color(0xFFCC_CCCC), 0xFF00_0000);
+
+        // Chain gate: guards first, then the prefetch threshold.
+        assert_eq!(chain_gate(true, true, false, 0, 100, 90, 10), (false, 0));
+        assert_eq!(chain_gate(false, false, false, 0, 100, 90, 10), (false, 0));
+        assert_eq!(chain_gate(false, true, true, 5, 100, 90, 10), (false, 5));
+        assert_eq!(chain_gate(false, true, false, 0, 0, 0, 0), (false, 0));
+        assert_eq!(chain_gate(false, true, false, 0, 100, 10, 10), (false, 0));
+        assert_eq!(chain_gate(false, true, false, 0, 100, 90, 10), (true, 0));
+        assert_eq!(chain_gate(false, true, true, 2, 100, 90, 10), (true, 3));
+
+        assert_eq!(swipe_page(-300.0, 10.0, -500.0), 1);
+        assert_eq!(swipe_page(300.0, 10.0, 500.0), -1);
+        assert_eq!(swipe_page(-100.0, 0.0, -500.0), 0);
+        assert_eq!(swipe_page(-300.0, 250.0, -500.0), 0);
+        assert_eq!(swipe_page(-300.0, 0.0, -100.0), 0);
     }
 
     #[test]

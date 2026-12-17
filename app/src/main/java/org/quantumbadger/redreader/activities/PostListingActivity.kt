@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.view.Menu
 import android.view.MenuItem
 import org.json.JSONObject
+import org.quantumbadger.redreader.RustCore
 import org.quantumbadger.redreader.Prefs
 import org.quantumbadger.redreader.UiHelpers
 
@@ -63,30 +64,21 @@ class PostListingActivity : ListingActivity() {
         else -> "RedReader"
     }
 
-    override fun buildListingArgs(after: String, count: Int): JSONObject {
-        val args = JSONObject()
-            .put("sort", sort)
-            .put("timeFilter", timeFilter)
-            .put("after", after)
-            .put("count", count)
-            .put("limit", Prefs.postCount())
-        return when (mode) {
-            "frontpage" -> args.put("kind", "frontpage")
-            "popular" -> args.put("kind", "popular")
-            "all" -> args.put("kind", "all")
-            "subreddit" -> args.put("kind", "subreddit").put("subreddit", subreddit)
-            "combination" -> args.put("kind", "combination").put("subreddit", subreddit)
-            "multireddit" -> args.put("kind", "multireddit")
-                .put("username", username).put("multiName", multiName)
-            "user_posts", "user_comments", "user_overview",
-            "user_saved", "user_hidden", "user_upvoted", "user_downvoted" ->
-                args.put("kind", mode).put("username", username)
-            "search" -> args.put("kind", "search_posts")
-                .put("query", query).put("subreddit", subreddit)
-            "saved" -> args.put("kind", "saved")
-            else -> args.put("kind", "subreddit").put("subreddit", subreddit)
-        }
-    }
+    override fun buildListingArgs(after: String, count: Int): JSONObject =
+        RustCore.call(
+            "url.listing_args",
+            JSONObject()
+                .put("mode", mode)
+                .put("subreddit", subreddit)
+                .put("username", username)
+                .put("multiName", multiName)
+                .put("query", query)
+                .put("sort", sort)
+                .put("timeFilter", timeFilter)
+                .put("after", after)
+                .put("count", count)
+                .put("limit", Prefs.postCount())
+        ).optJSONObject("args") ?: JSONObject()
 
     override fun sortMenuEnabled(): Boolean =
         mode !in listOf("user_comments", "saved")
