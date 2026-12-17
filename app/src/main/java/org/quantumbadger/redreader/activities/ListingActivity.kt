@@ -21,6 +21,7 @@ import org.quantumbadger.redreader.R
 import org.quantumbadger.redreader.RedditApi
 import org.quantumbadger.redreader.RustComment
 import org.quantumbadger.redreader.RustMore
+import org.quantumbadger.redreader.RustCore
 import org.quantumbadger.redreader.RustPost
 import org.quantumbadger.redreader.UiHelpers
 import org.quantumbadger.redreader.adapters.CommentAdapter
