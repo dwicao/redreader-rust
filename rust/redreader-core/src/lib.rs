@@ -202,7 +202,8 @@ pub fn dispatch(method: &str, args: &Value) -> Result<Value, String> {
                 args.get("saved").and_then(|v| v.as_bool()).unwrap_or(false),
                 args.get("hidden").and_then(|v| v.as_bool()).unwrap_or(false),
                 &args.get("distinguished").and_then(|v| v.as_str()).unwrap_or(""),
-                &args.get("authorFlairText").and_then(|v| v.as_str()).unwrap_or("")
+                &args.get("authorFlairText").and_then(|v| v.as_str()).unwrap_or(""),
+                &args.get("linkFlairText").and_then(|v| v.as_str()).unwrap_or("")
             )
         })),
         "format.comment_header" => {
@@ -652,6 +653,7 @@ pub fn dispatch(method: &str, args: &Value) -> Result<Value, String> {
                     args.get("hidden").and_then(|v| v.as_bool()).unwrap_or(false),
                     args.get("distinguished").and_then(|v| v.as_str()).unwrap_or(""),
                     args.get("authorFlairText").and_then(|v| v.as_str()).unwrap_or(""),
+                    args.get("linkFlairText").and_then(|v| v.as_str()).unwrap_or(""),
                     &score_text,
                     &comments_text,
                     arg_f64_default(args, "upvoteRatio", 0.0),
@@ -672,7 +674,8 @@ pub fn dispatch(method: &str, args: &Value) -> Result<Value, String> {
                     args.get("saved").and_then(|v| v.as_bool()).unwrap_or(false),
                     args.get("hidden").and_then(|v| v.as_bool()).unwrap_or(false),
                     &args.get("distinguished").and_then(|v| v.as_str()).unwrap_or(""),
-                    &args.get("authorFlairText").and_then(|v| v.as_str()).unwrap_or("")
+                    &args.get("authorFlairText").and_then(|v| v.as_str()).unwrap_or(""),
+                    &args.get("linkFlairText").and_then(|v| v.as_str()).unwrap_or("")
                 ),
             };
             Ok(json!({

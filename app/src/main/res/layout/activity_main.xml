@@ -50,6 +50,19 @@
                 android:layout_gravity="center"
                 android:visibility="gone" />
 
+            <!-- Slim loading bar at the list's bottom edge while the next
+                 page loads, so reaching the current end reads as
+                 "loading more" instead of a blank stop. -->
+            <ProgressBar
+                android:id="@+id/bottom_progress"
+                style="?android:attr/progressBarStyleHorizontal"
+                android:layout_width="match_parent"
+                android:layout_height="4dp"
+                android:layout_gravity="bottom|center_horizontal"
+                android:indeterminate="true"
+                android:indeterminateTint="?attr/colorAccent"
+                android:visibility="gone" />
+
         </FrameLayout>
 
     </LinearLayout>

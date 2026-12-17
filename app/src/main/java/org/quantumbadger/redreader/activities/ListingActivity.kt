@@ -8,12 +8,14 @@ import android.widget.PopupMenu
 import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.appcompat.widget.Toolbar
+import androidx.core.view.doOnLayout
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.StaggeredGridLayoutManager
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import org.json.JSONObject
 import org.quantumbadger.redreader.AccountManager
+import org.quantumbadger.redreader.CrashLog
 import org.quantumbadger.redreader.BaseActivity
 import org.quantumbadger.redreader.LinkHandler
 import org.quantumbadger.redreader.MediaSaver
@@ -39,6 +41,7 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
     protected lateinit var swipe: SwipeRefreshLayout
     protected lateinit var list: RecyclerView
     protected lateinit var progress: ProgressBar
+    protected lateinit var bottomProgress: ProgressBar
     protected lateinit var emptyText: TextView
 
     protected val postAdapter: PostAdapter = PostAdapter(emptyList(), this)
@@ -91,6 +94,7 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
         swipe.isEnabled = Prefs.swipeRefreshEnabled(this)
         list = findViewById(R.id.list)
         progress = findViewById(R.id.progress)
+        bottomProgress = findViewById(R.id.bottom_progress)
         emptyText = findViewById(R.id.empty_text)
 
         columns = Prefs.postLayoutColumns(this)
@@ -242,11 +246,19 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
         val visibleCount: Int
         when (manager) {
             is StaggeredGridLayoutManager -> {
-                val last = manager.findLastVisibleItemPositions(null).maxOrNull() ?: -1
-                val first = manager.findFirstVisibleItemPositions(null)
-                    .filter { it >= 0 }.minOrNull() ?: last
-                lastVisible = last
-                visibleCount = if (last >= first) last - first + 1 else 0
+                val lasts = manager.findLastVisibleItemPositions(null)
+                val firsts = manager.findFirstVisibleItemPositions(null)
+                lastVisible = lasts.maxOrNull() ?: -1
+                // Per-span visible sum: a global first..last span overcounts
+                // badly when one column lags behind another (very tall
+                // items), inflating the prefetch threshold.
+                var count = 0
+                for (i in lasts.indices) {
+                    val l = lasts[i]
+                    val f = firsts.getOrElse(i) { -1 }
+                    if (f >= 0 && l >= f) count += l - f + 1
+                }
+                visibleCount = count
             }
             is LinearLayoutManager -> {
                 val last = manager.findLastVisibleItemPosition()
@@ -276,11 +288,13 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
         if (loading) return
         loading = true
         // Single indicator at a time: center progress on an empty first
-        // load, otherwise the SwipeRefresh spinner.
+        // load, the SwipeRefresh spinner on an explicit refresh, and the
+        // slim bottom bar while a follow-up page loads.
         if (posts.isEmpty() && commentRows.isEmpty()) {
             progress.visibility = View.VISIBLE
         } else {
             swipe.isRefreshing = showRefresh
+            bottomProgress.visibility = if (showRefresh) View.GONE else View.VISIBLE
         }
         val after = afterCursor ?: ""
         val count = if (useCommentsAdapter()) commentRows.size else posts.size
@@ -309,6 +323,11 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
                     val adapter = commentAdapter
                     val oldVisible = adapter?.itemCount ?: 0
                     commentRows.addAll(rows)
+                    CrashLog.log(
+                        "Listing",
+                        "page ok kind=comments got=${rows.size} " +
+                            "total=${commentRows.size} after=${afterCursor != null}"
+                    )
                     adapter?.allRows = commentRows
                     adapter?.rebuild()
                     val newVisible = adapter?.itemCount ?: 0
@@ -333,6 +352,11 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
                     if (pagePosts.isNotEmpty()) {
                         postAdapter.notifyItemRangeInserted(oldSize, pagePosts.size)
                     }
+                    CrashLog.log(
+                        "Listing",
+                        "page ok kind=posts got=${pagePosts.size} " +
+                            "total=${posts.size} after=${afterCursor != null}"
+                    )
                     // Deterministic span reassignment (debounced): with
                     // pre-sized thumbs, heights are stable, so recomputing
                     // spans yields the same columns (posts never swap sides)
@@ -344,9 +368,18 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
                 }
                 // Chain-fill: if the viewport is still within the prefetch
                 // threshold (short/filtered page), fetch the next page now.
-                list.post { maybeLoadNextPage(list, fromChain = true) }
+                // Wait for the next layout pass so last-visible positions
+                // reflect the appended page (a bare post() can run before
+                // layout with stale/-1 positions and miss the trigger).
+                list.doOnLayout { maybeLoadNextPage(list, fromChain = true) }
             },
             onError = { e ->
+                CrashLog.log(
+                    "Listing",
+                    "page failed after=${afterCursor != null} " +
+                        "total=${posts.size + commentRows.size} error=${e.message}",
+                    e
+                )
                 emptyText.visibility = if (posts.isEmpty() && commentRows.isEmpty()) View.VISIBLE else View.GONE
                 emptyText.text = e.message ?: "Failed to load"
             },
@@ -354,6 +387,7 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
                 loading = false
                 swipe.isRefreshing = false
                 progress.visibility = View.GONE
+                bottomProgress.visibility = View.GONE
             }
         )
     }

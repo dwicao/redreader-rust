@@ -189,12 +189,9 @@ class PostAdapter(
             holder.divider.visibility = View.VISIBLE
         }
 
-        // Title with flair prefix
-        val titleText = buildString {
-            if (post.linkFlairText.isNotEmpty()) append("[${post.linkFlairText}] ")
-            append(post.title)
-        }
-        holder.title.text = titleText
+        // Title is plain; the link flair renders in the subtitle (after
+        // the subreddit name, built by the Rust core in post_row).
+        holder.title.text = post.title
         holder.title.setTextColor(if (post.isRead) readColor else primaryColor)
 
         // Self-text preview (plain text precomputed by the Rust core at
@@ -387,6 +384,7 @@ class PostAdapter(
                 .put("hidden", post.hidden)
                 .put("distinguished", post.distinguished)
                 .put("authorFlairText", post.authorFlairText)
+                .put("linkFlairText", post.linkFlairText)
                 .put("score", post.score)
                 .put("numComments", post.numComments.toLong())
                 .put("upvoteRatio", post.upvoteRatio)

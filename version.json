@@ -1,9 +1,9 @@
 {
-  "version": "1.63-rust34",
-  "versionCode": 202,
-  "tag": "v1.63-rust34",
-  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.63-rust34/RedReaderRust-v1.63-rust34.apk",
+  "version": "1.63-rust35",
+  "versionCode": 203,
+  "tag": "v1.63-rust35",
+  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.63-rust35/RedReaderRust-v1.63-rust35.apk",
   "sha256": "",
   "size": 0,
-  "releaseNotes": "Fixes thumbnails showing the wrong post's image while scrolling: on a cache miss the recycled row's previous bitmap is now cleared immediately and a loading spinner is shown until the image arrives; failed downloads leave an empty thumbnail instead of a stale image. Views are now tagged with the full cache key (URL + size bucket) so a late completion can never land on a row recycled to a different post or size. Cached images still appear instantly with no spinner."
+  "releaseNotes": "Post link flair no longer prefixes the title as [flair]; it now renders in the subtitle under the thumbnail, right after the subreddit name (u/author • r/subreddit • flair • age • …), built by the Rust core. Infinite-scroll prefetch is hardened: grid visible-count is computed per span (no inflated thresholds), chain-fill waits for the next layout pass instead of racing it, a slim loading bar at the bottom edge shows while the next page loads (no more blank stops), and each fetched page is logged to the crash log for diagnosis."
 }

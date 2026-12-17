@@ -102,8 +102,16 @@ pub fn post_subtitle(
     hidden: bool,
     distinguished: &str,
     author_flair: &str,
+    link_flair: &str,
 ) -> String {
-    let mut out = format!("u/{} • r/{} • {}", author, subreddit, time_ago);
+    // Link flair sits between the subreddit and the age (it used to be a
+    // "[flair]" prefix on the title; the subtitle is where the original
+    // app shows it).
+    let mut out = format!("u/{} • r/{}", author, subreddit);
+    if !link_flair.is_empty() {
+        out += &format!(" • {}", link_flair);
+    }
+    out += &format!(" • {}", time_ago);
     if !domain.is_empty() && !is_self {
         out += &format!(" • {}", domain);
     }
@@ -152,6 +160,7 @@ pub fn post_subtitle_items(
     hidden: bool,
     distinguished: &str,
     author_flair: &str,
+    link_flair: &str,
     score_text: &str,
     comments_text: &str,
     upvote_ratio: f64,
@@ -184,6 +193,11 @@ pub fn post_subtitle_items(
     }
     if has("subreddit") && !subreddit.is_empty() {
         parts.push(format!("r/{}", subreddit));
+    }
+    // Link flair always follows the subreddit slot (not gated by the
+    // item selection), mirroring post_subtitle.
+    if !link_flair.is_empty() {
+        parts.push(link_flair.to_string());
     }
     if has("domain") && !domain.is_empty() && !is_self {
         parts.push(domain.to_string());
@@ -228,7 +242,7 @@ pub fn post_subtitle_items(
     if parts.is_empty() {
         return post_subtitle(
             author, subreddit, time_ago, domain, is_self, stickied, over18, spoiler,
-            archived, saved, hidden, distinguished, author_flair,
+            archived, saved, hidden, distinguished, author_flair, link_flair,
         );
     }
     parts.join(" • ")
@@ -377,16 +391,25 @@ mod tests {
     fn subtitle_and_comment_header_shapes() {
         let s = post_subtitle(
             "bob", "android", "3h", "example.com", false,
-            true, true, false, false, true, false, "", "flair",
+            true, true, false, false, true, false, "", "flair", "",
         );
         assert_eq!(
             s,
             "u/bob • r/android • 3h • example.com • stickied • NSFW • saved • flair"
         );
+        // Link flair sits right after the subreddit, before the age.
+        let s = post_subtitle(
+            "bob", "android", "3h", "example.com", false,
+            true, true, false, false, true, false, "", "flair", "Discussion",
+        );
+        assert_eq!(
+            s,
+            "u/bob • r/android • Discussion • 3h • example.com • stickied • NSFW • saved • flair"
+        );
         // Self posts omit the domain.
         let s = post_subtitle(
             "bob", "self", "1d", "self.android", true,
-            false, false, false, false, false, false, "", "",
+            false, false, false, false, false, false, "", "", "",
         );
         assert_eq!(s, "u/bob • r/self • 1d");
 
@@ -404,10 +427,10 @@ mod tests {
             .collect();
         let s = post_subtitle_items(
             "bob", "android", "3h", "example.com", false,
-            false, false, false, false, false, false, "", "flair",
+            false, false, false, false, false, false, "", "flair", "Discussion",
             "1.2k", "340", 0.93, 0, "", &items,
         );
-        assert_eq!(s, "u/bob • 1.2k • 3h • r/android");
+        assert_eq!(s, "u/bob • 1.2k • 3h • r/android • Discussion");
 
         let h = comment_header_items(
             "alice", "bob", "mod", "42", "5m", false, true, "", false, false,

@@ -409,7 +409,7 @@ object UiHelpers {
                 .put("visibleCount", visibleCount)
         ).optBoolean("result")
 
-    const val PREFETCH_MIN_ITEMS = 30
+    const val PREFETCH_MIN_ITEMS = 60
 
     /**
      * Resolve a font-scale preference value: the per-category raw value
