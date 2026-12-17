@@ -112,7 +112,7 @@ class MainActivity : ListingActivity() {
             ellipsize = android.text.TextUtils.TruncateAt.END
             setPadding((8 * density).toInt(), 0, (4 * density).toInt(), 0)
             val arrow = DrawableCompat.wrap(
-                getDrawable(R.drawable.ic_arrow_down_white, theme)
+                checkNotNull(resources.getDrawable(R.drawable.ic_arrow_down_white, theme))
             ).mutate()
             val arrowPx = (12 * density).toInt()
             arrow.setBounds(0, 0, arrowPx, arrowPx)

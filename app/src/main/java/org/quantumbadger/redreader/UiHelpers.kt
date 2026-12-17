@@ -113,6 +113,27 @@ object UiHelpers {
     }
 
     /**
+     * Popup for a long-press on inline comment media: save [url] to the
+     * gallery via [onSave] (the host activity's scoped download), open it
+     * in the viewer, or copy its URL.
+     */
+    fun showInlineMediaMenu(context: Context, anchor: View, url: String, onSave: () -> Unit) {
+        val popup = popupMenu(context, anchor)
+        popup.menu.add(0, 1, 0, "Save media")
+        popup.menu.add(0, 2, 0, "Open image")
+        popup.menu.add(0, 3, 0, "Copy image URL")
+        popup.setOnMenuItemClickListener { item ->
+            when (item.itemId) {
+                1 -> onSave()
+                2 -> context.startActivity(ImageViewActivity.intent(context, url, ""))
+                3 -> copyToClipboard(context, "image URL", url)
+            }
+            true
+        }
+        popup.show()
+    }
+
+    /**
      * Data-index of the next/previous depth-0 ("main") comment relative to
      * [from] in [depths] (depth per visible row, -1 for non-comment rows).
      * Null when there is none in that direction.

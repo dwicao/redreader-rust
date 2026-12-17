@@ -17,6 +17,7 @@ import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import org.quantumbadger.redreader.AccountManager
 import org.quantumbadger.redreader.BaseActivity
 import org.quantumbadger.redreader.LinkHandler
+import org.quantumbadger.redreader.MediaSaver
 import org.quantumbadger.redreader.Prefs
 import org.quantumbadger.redreader.R
 import org.quantumbadger.redreader.RedditApi
@@ -307,6 +308,28 @@ open class CommentListingActivity : BaseActivity(), CommentAdapter.Callbacks {
             true
         }
         popup.show()
+    }
+
+    override fun onCommentMediaMenu(url: String, anchor: View) =
+        UiHelpers.showInlineMediaMenu(this, anchor, url) { saveInlineMedia(url) }
+
+    /** Download a comment's inline image/GIF into the gallery. */
+    private fun saveInlineMedia(url: String) {
+        if (url.isEmpty()) {
+            UiHelpers.toast(this, "No media to save")
+            return
+        }
+        UiHelpers.toast(this, "Saving media…")
+        apiCall(
+            block = { MediaSaver.saveFromUrl(this, url) },
+            ui = { ok ->
+                UiHelpers.toast(
+                    this,
+                    if (ok) "Saved to gallery (RedReader)" else "Save failed (see Download/redreader-rust log)"
+                )
+            },
+            onError = { e -> UiHelpers.toast(this, e.message ?: "Save failed") }
+        )
     }
 
     override fun onAuthorClick(author: String) {

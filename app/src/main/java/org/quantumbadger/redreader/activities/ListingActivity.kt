@@ -718,21 +718,8 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
     }
 
     /** Menu for a long-press on an inline image/GIF inside a comment. */
-    private fun showCommentMediaMenu(url: String, anchor: View) {
-        val popup = UiHelpers.popupMenu(this, anchor)
-        popup.menu.add(0, 1, 0, "Save media")
-        popup.menu.add(0, 2, 0, "Open image")
-        popup.menu.add(0, 3, 0, "Copy image URL")
-        popup.setOnMenuItemClickListener { item ->
-            when (item.itemId) {
-                1 -> saveMediaFromUrl(url)
-                2 -> startActivity(ImageViewActivity.intent(this, url, ""))
-                3 -> UiHelpers.copyToClipboard(this, "image URL", url)
-            }
-            true
-        }
-        popup.show()
-    }
+    private fun showCommentMediaMenu(url: String, anchor: View) =
+        UiHelpers.showInlineMediaMenu(this, anchor, url) { saveMediaFromUrl(url) }
 
     private fun showUserCommentMenu(comment: RustComment, anchor: View) {
         val popup = UiHelpers.popupMenu(this, anchor)
