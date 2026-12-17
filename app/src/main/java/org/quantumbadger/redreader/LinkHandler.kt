@@ -10,6 +10,7 @@ import org.quantumbadger.redreader.activities.OAuthLoginActivity
 import org.quantumbadger.redreader.activities.PMSendActivity
 import org.quantumbadger.redreader.activities.PostListingActivity
 import org.quantumbadger.redreader.activities.SubredditAboutActivity
+import org.quantumbadger.redreader.activities.WebViewActivity
 
 /**
  * Opens a URL the way the original `LinkHandler` does: the Rust core

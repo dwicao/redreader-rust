@@ -212,7 +212,7 @@ object UiHelpers {
                             )
                         )
                     }
-                    .setNegativeButton(android.R.string.close, null)
+                    .setNegativeButton(android.R.string.cancel, null)
                     .show()
             },
             onError = { e -> showError(activity, "User profile failed", e.message ?: "Unknown error") }
@@ -571,7 +571,7 @@ object UiHelpers {
             .setTitle(title)
             .setView(scroll)
             .setPositiveButton("Copy") { _, _ -> copyToClipboard(context, "properties", text) }
-            .setNegativeButton(android.R.string.close, null)
+            .setNegativeButton(android.R.string.cancel, null)
             .show()
     }
 
