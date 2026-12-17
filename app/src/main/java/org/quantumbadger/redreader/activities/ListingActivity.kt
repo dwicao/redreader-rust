@@ -73,6 +73,7 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
 
         columns = Prefs.postLayoutColumns(this)
         postAdapter.compact = columns > 1 && !useCommentsAdapter()
+        postAdapter.spanCount = columns.coerceAtLeast(1)
         // Staggered grid for multi-column: each column stacks independently
         // with no row-alignment gap under shorter cards.
         list.layoutManager = if (columns > 1 && !useCommentsAdapter()) {
@@ -124,6 +125,7 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
         if (newColumns != columns && !useCommentsAdapter()) {
             columns = newColumns
             postAdapter.compact = columns > 1
+            postAdapter.spanCount = columns.coerceAtLeast(1)
             list.layoutManager = if (columns > 1) {
                 StaggeredGridLayoutManager(
                     columns, StaggeredGridLayoutManager.VERTICAL
@@ -256,6 +258,14 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
                     // their holders, images and staggered-grid positions.
                     if (pagePosts.isNotEmpty()) {
                         postAdapter.notifyItemRangeInserted(oldSize, pagePosts.size)
+                    }
+                    // Deterministic span reassignment: with pre-sized
+                    // thumbs, heights are stable, so recomputing spans
+                    // yields the same columns (posts never swap sides)
+                    // while discarding stale span ends (blank holes).
+                    (list.layoutManager as? StaggeredGridLayoutManager)?.let { staggered ->
+                        staggered.invalidateSpanAssignments()
+                        list.requestLayout()
                     }
                     emptyText.visibility = if (posts.isEmpty()) View.VISIBLE else View.GONE
                     emptyText.text = "No posts found"
@@ -435,7 +445,9 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
             post.mediaVideoUrl.isNotEmpty() || post.isVideo ||
                 UiHelpers.isVideoFileUrl(post.findUrl) ||
                 UiHelpers.isGifUrl(post.findUrl) -> {
-                startActivity(ImageViewActivity.intent(this, post.findUrl, post.title))
+                startActivity(
+                    ImageViewActivity.intent(this, post.findUrl, post.title, post.mediaDashUrl)
+                )
             }
             else -> {
                 val url = post.displayImageUrl.ifEmpty { post.findUrl }

@@ -23,6 +23,9 @@ class PostAdapter(
     /** Compact (grid) rows: shorter thumbnails, no self-text preview. */
     var compact: Boolean = false
 
+    /** Column count of the hosting list (for pre-sizing thumbnails). */
+    var spanCount: Int = 1
+
     interface Callbacks {
         fun onPostClick(post: RustPost)
         fun onImageClick(post: RustPost)
@@ -111,10 +114,15 @@ class PostAdapter(
         // upscaling Reddit's tiny thumbnail.
         val targetWidthPx = holder.thumb.width.takeIf { it > 0 }
             ?: context.resources.displayMetrics.widthPixels
-        val imageUrl = bestImageUrl(post, targetWidthPx)
+        val source = bestThumbSource(post, targetWidthPx)
+        val imageUrl = source.url
         val hideImage = post.over18 && !showNsfw || post.spoiler
         if (imageUrl.isNotEmpty() && !hideImage && !post.isSelf) {
             holder.thumbContainer.visibility = View.VISIBLE
+            // Fix the thumb height from known aspect BEFORE loading, so the
+            // card height (and staggered span assignment) cannot change
+            // when the bitmap arrives asynchronously.
+            applyThumbHeight(holder, source)
             ImageLoader.load(context, imageUrl, holder.thumb)
             holder.thumb.setOnClickListener { callbacks.onImageClick(post) }
             // Play badge for video/GIF posts (GIFs arrive as mp4 variants).
@@ -180,20 +188,57 @@ class PostAdapter(
         holder.menuBtn.setOnClickListener { callbacks.onPostMenu(post, holder.menuBtn) }
     }
 
+    /** Chosen thumbnail URL plus its source dimensions (0 = unknown). */
+    private data class ThumbSource(val url: String, val width: Int, val height: Int)
+
     /**
      * Sharpest sensible source for [targetWidthPx]: gallery item, else the
      * smallest preview resolution at least as wide as the target (else the
      * largest), else the full preview, else Reddit's small thumbnail.
+     * Dimensions come from the chosen resolution / gallery metadata so
+     * the thumb can be pre-sized to its natural aspect.
      */
-    private fun bestImageUrl(post: RustPost, targetWidthPx: Int): String {
-        if (post.isGallery) return post.galleryItems.firstOrNull()?.url ?: ""
+    private fun bestThumbSource(post: RustPost, targetWidthPx: Int): ThumbSource {
+        if (post.isGallery) {
+            val item = post.galleryItems.firstOrNull()
+            return ThumbSource(item?.url ?: "", item?.width ?: 0, item?.height ?: 0)
+        }
         val details = post.previewResolutionDetails
         if (details.isNotEmpty()) {
-            details.firstOrNull { it.width >= targetWidthPx }?.let { return it.url }
-            details.lastOrNull()?.let { return it.url }
+            val chosen = details.firstOrNull { it.width >= targetWidthPx }
+                ?: details.lastOrNull()
+            if (chosen != null) return ThumbSource(chosen.url, chosen.width, chosen.height)
         }
-        if (post.previewSource.isNotEmpty()) return post.previewSource
-        return post.thumbnail
+        if (post.previewSource.isNotEmpty()) return ThumbSource(post.previewSource, 0, 0)
+        return ThumbSource(post.thumbnail, 0, 0)
+    }
+
+    /**
+     * Set a deterministic thumb height from [source] aspect when known
+     * (card height then never changes when the bitmap loads); otherwise
+     * fall back to wrap-content natural sizing.
+     */
+    private fun applyThumbHeight(holder: PostViewHolder, source: ThumbSource) {
+        val lp = holder.thumb.layoutParams
+        holder.thumb.scaleType = ImageView.ScaleType.FIT_CENTER
+        if (source.width > 0 && source.height > 0) {
+            val context = holder.itemView.context
+            val fallbackCardWidth = (context.resources.displayMetrics.widthPixels /
+                spanCount.coerceAtLeast(1))
+            val rootWidth = holder.root.width.takeIf { it > 0 } ?: fallbackCardWidth
+            val pad = holder.root.paddingLeft + holder.root.paddingRight
+            val thumbWidth = holder.thumb.width.takeIf { it > 0 }
+                ?: (rootWidth - pad).takeIf { it > 0 }
+                ?: fallbackCardWidth
+            val ratio = (source.height.toFloat() / source.width.toFloat())
+                .coerceIn(0.25f, 4f)
+            lp.height = (thumbWidth * ratio).toInt().coerceAtLeast(1)
+            holder.thumb.adjustViewBounds = false
+        } else {
+            lp.height = ViewGroup.LayoutParams.WRAP_CONTENT
+            holder.thumb.adjustViewBounds = true
+        }
+        holder.thumb.layoutParams = lp
     }
 
     private fun plainText(markdown: String): String {

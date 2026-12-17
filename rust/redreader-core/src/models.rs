@@ -105,6 +105,15 @@ pub fn normalize_post(d: &Value) -> Value {
         .and_then(|x| x.as_str())
         .unwrap_or("")
         .to_string();
+    // DASH manifest describing the separate video/audio adaptation sets;
+    // the native player muxes them itself (no filename guessing).
+    let media_dash = d
+        .get("media")
+        .and_then(|m| m.get("reddit_video"))
+        .and_then(|v| v.get("dash_url"))
+        .and_then(|x| x.as_str())
+        .unwrap_or("")
+        .to_string();
 
     // GIF posts: prefer the mp4 variant from preview when the plain url is a gif.
     let gif_variant = d
@@ -206,6 +215,7 @@ pub fn normalize_post(d: &Value) -> Value {
         "previewSource": preview_source,
         "previewResolutions": preview_resolutions,
         "mediaVideoUrl": media_video,
+        "mediaDashUrl": media_dash,
         "mediaAudioUrl": derive_audio_url(&media_video),
         "galleryItems": gallery_items,
         "distinguished": s(d, "distinguished"),
@@ -231,15 +241,35 @@ pub fn normalize_gallery_items(d: &Value) -> Value {
     for item in &items {
         let media_id = s(item, "media_id");
         let mut url = String::new();
+        // Dimensions of the entry the URL came from (0 = unknown). The
+        // shell pre-sizes thumbnails from these so card heights — and
+        // therefore staggered-grid column assignment — stay stable
+        // while images load asynchronously.
+        let mut width: i64 = 0;
+        let mut height: i64 = 0;
         if let Some(meta) = metadata.and_then(|m| m.get(&media_id)) {
             // p: preview gif renditions, s: still image, i/g: direct url fields
-            if let Some(s_img) = meta.get("s").and_then(|x| x.get("u")).and_then(|x| x.as_str()) {
-                url = s_img.to_string();
-            } else if let Some(u) = meta.get("u").and_then(|x| x.as_str()) {
-                url = u.to_string();
-            } else if let Some(p) = meta.get("p").and_then(|x| x.as_array()) {
-                if let Some(last) = p.last().and_then(|x| x.get("u")).and_then(|x| x.as_str()) {
-                    url = last.to_string();
+            if let Some(s_img) = meta.get("s") {
+                if let Some(u) = s_img.get("u").and_then(|x| x.as_str()) {
+                    url = u.to_string();
+                    width = i64_of(s_img, "w");
+                    height = i64_of(s_img, "h");
+                }
+            }
+            if url.is_empty() {
+                if let Some(u) = meta.get("u").and_then(|x| x.as_str()) {
+                    url = u.to_string();
+                }
+            }
+            if url.is_empty() {
+                if let Some(p) = meta.get("p").and_then(|x| x.as_array()) {
+                    if let Some(last) = p.last() {
+                        if let Some(u) = last.get("u").and_then(|x| x.as_str()) {
+                            url = u.to_string();
+                            width = i64_of(last, "w");
+                            height = i64_of(last, "h");
+                        }
+                    }
                 }
             }
         }
@@ -254,6 +284,8 @@ pub fn normalize_gallery_items(d: &Value) -> Value {
             "caption": s(item, "caption"),
             "outboundUrl": s(item, "outbound_url"),
             "url": url,
+            "width": width,
+            "height": height,
         }));
     }
     Value::Array(out)
@@ -551,12 +583,43 @@ mod tests {
             "id": "abc", "name": "t3_abc", "title": "T", "author": "u", "subreddit": "s",
             "num_comments": 1, "score": 5, "selftext": "", "permalink": "/r/s/comments/abc",
             "created_utc": 1700000000.0, "url": "https://v.redd.it/x",
-            "media": {"reddit_video": {"fallback_url": "https://v.redd.it/x/DASH_720.mp4"}}
+            "media": {"reddit_video": {"fallback_url": "https://v.redd.it/x/DASH_720.mp4", "dash_url": "https://v.redd.it/x/DASHPlaylist.mpd"}}
         });
         let n = normalize_post(&post);
         assert_eq!(n["findUrl"], "https://v.redd.it/x/DASH_720.mp4");
         assert_eq!(n["kind"], "post");
         assert_eq!(n["mediaAudioUrl"], "https://v.redd.it/x/DASH_audio.mp4");
+        assert_eq!(n["mediaDashUrl"], "https://v.redd.it/x/DASHPlaylist.mpd");
+    }
+
+    #[test]
+    fn gallery_items_carry_dimensions() {
+        let post = json!({
+            "id": "g1", "name": "t3_g1", "title": "G", "author": "u", "subreddit": "s",
+            "num_comments": 0, "score": 1, "permalink": "/r/s/comments/g1",
+            "created_utc": 1700000000.0, "url": "https://www.reddit.com/gallery/g1",
+            "gallery_data": {"items": [
+                {"media_id": "m1", "caption": "one"},
+                {"media_id": "m2", "caption": "two"}
+            ]},
+            "media_metadata": {
+                "m1": {"s": {"u": "https://i.redd.it/1.jpg", "w": 1080, "h": 1350}},
+                "m2": {"p": [
+                    {"u": "https://i.redd.it/2-small.jpg", "w": 320, "h": 240},
+                    {"u": "https://i.redd.it/2.jpg", "w": 1600, "h": 1200}
+                ]}
+            }
+        });
+        let n = normalize_post(&post);
+        let items = n["galleryItems"].as_array().unwrap();
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0]["url"], "https://i.redd.it/1.jpg");
+        assert_eq!(items[0]["width"], 1080);
+        assert_eq!(items[0]["height"], 1350);
+        // p-branch takes the last (largest) rendition and its dimensions.
+        assert_eq!(items[1]["url"], "https://i.redd.it/2.jpg");
+        assert_eq!(items[1]["width"], 1600);
+        assert_eq!(items[1]["height"], 1200);
     }
 
     #[test]

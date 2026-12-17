@@ -98,6 +98,23 @@ class ViewerHelpersTest {
     }
 
     @Test
+    fun dashUrlAndGalleryDimsParseFromJson() {
+        val json = JSONObject(
+            """
+            {"kind":"post","id":"v2","name":"t3_v2","title":"V","author":"u",
+             "subreddit":"videos","numComments":0,"score":1,"createdUtc":1700000000.0,
+             "mediaDashUrl":"https://v.redd.it/v2/DASHPlaylist.mpd",
+             "galleryItems":[
+               {"mediaId":"m1","caption":"","url":"https://i.redd.it/1.jpg","width":1080,"height":1350}]}
+            """.trimIndent()
+        )
+        val post = RustPost.fromJson(json)
+        assertEquals("https://v.redd.it/v2/DASHPlaylist.mpd", post.mediaDashUrl)
+        assertEquals(1080, post.galleryItems[0].width)
+        assertEquals(1350, post.galleryItems[0].height)
+    }
+
+    @Test
     fun galleryUrlsExtractsItemUrlsInOrder() {
         val json = JSONObject(
             """

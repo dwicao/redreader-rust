@@ -14,11 +14,18 @@ import android.view.View
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.PopupMenu
 import android.widget.ProgressBar
 import android.widget.TextView
 import kotlin.math.abs
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.PlayerView
 import org.quantumbadger.redreader.BaseActivity
 import org.quantumbadger.redreader.ImageLoader
 import org.quantumbadger.redreader.LinkHandler
@@ -36,6 +43,10 @@ class ImageViewActivity : BaseActivity() {
     private lateinit var webView: WebView
     private lateinit var progress: ProgressBar
     private lateinit var counterView: TextView
+    private lateinit var playerView: PlayerView
+    private var exoPlayer: ExoPlayer? = null
+    private var dashUrlExtra: String = ""
+    private var initialIndex: Int = 0
 
     private var imageUrl: String = ""
     private var title: String = ""
@@ -62,6 +73,8 @@ class ImageViewActivity : BaseActivity() {
         webView = findViewById(R.id.webview)
         progress = findViewById(R.id.progress)
         counterView = findViewById(R.id.counter)
+        playerView = findViewById(R.id.player_view)
+        dashUrlExtra = intent.getStringExtra(EXTRA_DASH_URL).orEmpty()
 
         val passedUrls = intent.getStringArrayListExtra(EXTRA_URLS)
             ?.filter { it.isNotEmpty() }.orEmpty()
@@ -69,6 +82,7 @@ class ImageViewActivity : BaseActivity() {
         currentIndex = UiHelpers.clampGalleryIndex(
             intent.getIntExtra(EXTRA_INDEX, 0), galleryUrls.size
         )
+        initialIndex = currentIndex
 
         window.decorView.systemUiVisibility =
             View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
@@ -213,6 +227,14 @@ class ImageViewActivity : BaseActivity() {
     private fun showVideo() {
         videoErrorHandled = false
         mediaErrorHandled = false
+        // Reddit-hosted videos carry a DASH manifest: play those with the
+        // native player, which muxes the separate audio track itself.
+        val dashUrl = if (currentIndex == initialIndex) dashUrlExtra else ""
+        if (dashUrl.isNotEmpty()) {
+            showDashVideo(dashUrl)
+            return
+        }
+        stopPlayer()
         imageView.visibility = View.GONE
         webView.visibility = View.VISIBLE
         webView.settings.javaScriptEnabled = true
@@ -333,7 +355,113 @@ class ImageViewActivity : BaseActivity() {
         webView.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
     }
 
+    // --- Native DASH playback (Reddit videos) -------------------------------
+
+    private val playerListener = object : Player.Listener {
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            if (playbackState == Player.STATE_READY) {
+                progress.visibility = View.GONE
+            }
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            showDashError(error)
+        }
+    }
+
+    private fun showDashError(error: PlaybackException) {
+        if (mediaErrorHandled || isFinishing || isDestroyed) return
+        mediaErrorHandled = true
+        progress.visibility = View.GONE
+        val detail = buildString {
+            append("DASH: ").append(dashUrlExtra).append("\n\n")
+            append("URL: ").append(imageUrl).append("\n\n")
+            append(error.javaClass.name).append(": ")
+                .append(error.message ?: "").append("\n\n")
+            append(error.stackTraceToString().take(3000))
+            error.cause?.let { cause ->
+                append("\n\nCause:\n").append(cause.stackTraceToString().take(1500))
+            }
+        }
+        android.util.Log.e("ImageViewActivity", "DASH playback failed\n$detail")
+        androidx.appcompat.app.AlertDialog.Builder(this@ImageViewActivity)
+            .setTitle("Video failed to play")
+            .setMessage(detail)
+            .setPositiveButton("Open in browser") { _, _ ->
+                UiHelpers.openExternal(this@ImageViewActivity, imageUrl)
+            }
+            .setNegativeButton(android.R.string.ok, null)
+            .show()
+    }
+
+    private fun showDashVideo(dashUrl: String) {
+        stopWebView()
+        imageView.visibility = View.GONE
+        playerView.visibility = View.VISIBLE
+        val player = exoPlayer ?: ExoPlayer.Builder(this).build().also { created ->
+            exoPlayer = created
+            created.addListener(playerListener)
+            playerView.player = created
+        }
+        player.repeatMode = Player.REPEAT_MODE_ONE
+        player.setMediaItem(
+            MediaItem.Builder()
+                .setUri(dashUrl)
+                .setMimeType(MimeTypes.APPLICATION_MPD)
+                .build()
+        )
+        player.volume = 1f
+        player.playWhenReady = true
+        player.prepare()
+        progress.visibility = View.VISIBLE
+        updateMuteButton()
+    }
+
+    /** Stop native playback (page change, pause of the viewer, destroy). */
+    private fun stopPlayer() {
+        playerView.visibility = View.GONE
+        exoPlayer?.apply {
+            stop()
+            clearMediaItems()
+        }
+    }
+
+    /** Wire the controller's mute toggle to the player volume. */
+    private fun updateMuteButton() {
+        playerView.post {
+            val button = playerView.findViewById<ImageButton>(R.id.player_mute_button)
+            if (button == null) {
+                android.util.Log.w(
+                    "ImageViewActivity",
+                    "player_mute_button not found in controller layout"
+                )
+                return@post
+            }
+            val muted = (exoPlayer?.volume ?: 1f) == 0f
+            button.setImageResource(
+                if (muted) R.drawable.ic_volume_off else R.drawable.ic_volume_up
+            )
+            button.setOnClickListener {
+                val player = exoPlayer ?: return@setOnClickListener
+                player.volume = if (player.volume == 0f) 1f else 0f
+                updateMuteButton()
+            }
+        }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        exoPlayer?.pause()
+    }
+
+    override fun onDestroy() {
+        exoPlayer?.release()
+        exoPlayer = null
+        super.onDestroy()
+    }
+
     private fun showGif() {
+        stopPlayer()
         imageView.visibility = View.GONE
         webView.visibility = View.VISIBLE
         webView.settings.javaScriptEnabled = false
@@ -359,6 +487,7 @@ class ImageViewActivity : BaseActivity() {
 
     private fun showBitmap() {
         stopWebView()
+        stopPlayer()
         imageView.visibility = View.VISIBLE
         val loadUrl = imageUrl
         apiCall(
@@ -567,11 +696,15 @@ class ImageViewActivity : BaseActivity() {
         const val EXTRA_TITLE = "title"
         const val EXTRA_URLS = "urls"
         const val EXTRA_INDEX = "index"
+        const val EXTRA_DASH_URL = "dashUrl"
 
-        fun intent(context: Context, url: String, title: String): Intent =
+        fun intent(
+            context: Context, url: String, title: String, dashUrl: String = ""
+        ): Intent =
             Intent(context, ImageViewActivity::class.java)
                 .putExtra(EXTRA_URL, url)
                 .putExtra(EXTRA_TITLE, title)
+                .putExtra(EXTRA_DASH_URL, dashUrl)
 
         /** Sliding gallery viewer: all [urls], starting at [index]. */
         fun galleryIntent(

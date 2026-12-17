@@ -9,14 +9,19 @@ data class GalleryItem(
     val mediaId: String,
     val caption: String,
     val outboundUrl: String,
-    val url: String
+    val url: String,
+    /** Source dimensions (0 = unknown); used to pre-size thumbnails. */
+    val width: Int = 0,
+    val height: Int = 0
 ) {
     companion object {
         fun fromJson(o: JSONObject): GalleryItem = GalleryItem(
             mediaId = o.optString("mediaId"),
             caption = o.optString("caption"),
             outboundUrl = o.optString("outboundUrl"),
-            url = o.optString("url")
+            url = o.optString("url"),
+            width = o.optInt("width", 0),
+            height = o.optInt("height", 0)
         )
     }
 }
@@ -67,7 +72,9 @@ data class RustPost(
     val removedByCategory: String,
     var isRead: Boolean = false,
     /** Sibling `DASH_audio.mp4` for Reddit videos ("" = no separate track). */
-    val mediaAudioUrl: String = ""
+    val mediaAudioUrl: String = "",
+    /** DASH manifest for Reddit videos ("" = not a Reddit-hosted video). */
+    val mediaDashUrl: String = ""
 ) {
     val isGallery: Boolean get() = galleryItems.isNotEmpty()
     val displayImageUrl: String
@@ -141,6 +148,7 @@ data class RustPost(
                 previewResolutionDetails = resolutionDetails,
                 mediaVideoUrl = o.optString("mediaVideoUrl"),
                 mediaAudioUrl = o.optString("mediaAudioUrl"),
+                mediaDashUrl = o.optString("mediaDashUrl"),
                 galleryItems = gallery,
                 distinguished = o.optString("distinguished"),
                 suggestedSort = o.optString("suggestedSort"),

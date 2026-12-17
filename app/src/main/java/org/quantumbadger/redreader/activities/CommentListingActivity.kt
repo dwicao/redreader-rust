@@ -210,7 +210,9 @@ open class CommentListingActivity : BaseActivity(), CommentAdapter.Callbacks {
             post.mediaVideoUrl.isNotEmpty() || post.isVideo ||
                 UiHelpers.isVideoFileUrl(post.findUrl) ||
                 UiHelpers.isGifUrl(post.findUrl) ->
-                startActivity(ImageViewActivity.intent(this, post.findUrl, post.title))
+                startActivity(
+                    ImageViewActivity.intent(this, post.findUrl, post.title, post.mediaDashUrl)
+                )
             else -> startActivity(
                 ImageViewActivity.intent(this, post.displayImageUrl.ifEmpty { post.findUrl }, post.title)
             )

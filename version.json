@@ -1,9 +1,9 @@
 {
-  "version": "1.63-rust7",
-  "versionCode": 175,
-  "tag": "v1.63-rust7",
-  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.63-rust7/RedReaderRust-v1.63-rust7.apk",
+  "version": "1.63-rust8",
+  "versionCode": 176,
+  "tag": "v1.63-rust8",
+  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.63-rust8/RedReaderRust-v1.63-rust8.apk",
   "sha256": "",
   "size": 0,
-  "releaseNotes": "Reddit videos now have sound: the sibling DASH_audio.mp4 track is played in sync by a hidden audio element mirroring the built-in player's mute/volume (custom mute button removed). Infinite scroll prefetches before the bottom and appends with range inserts only — no more flashing or jumping of existing posts."
+  "releaseNotes": "Reddit videos now play with sound via native ExoPlayer DASH playback (controller gains a mute toggle). Grid view is stable: thumbnails are pre-sized from known aspect ratios so posts no longer swap columns or leave blank holes while scrolling."
 }
