@@ -47,9 +47,7 @@ class PostAdapter(
 
     /** Re-read prefs/theme; returns true when a value actually changed. */
     fun refreshPrefs(context: Context): Boolean {
-        val typed = context.obtainStyledAttributes(intArrayOf(android.R.attr.textColorPrimary))
-        val newPrimary = typed.getColor(0, Color.WHITE)
-        typed.recycle()
+        val newPrimary = UiHelpers.resolveThemeColor(context, android.R.attr.textColorPrimary)
         val newShowNsfw = Prefs.showNsfw(context)
         val newPosts = Prefs.fontScaleFor(context, R.string.pref_appearance_fontscale_posts_key)
         val newSubs = Prefs.fontScaleFor(context, R.string.pref_appearance_fontscale_post_subtitles_key)

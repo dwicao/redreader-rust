@@ -108,7 +108,7 @@ class InboxListingActivity : BaseActivity() {
     }
 
     private fun showMessageMenu(msg: RustMessage, anchor: View) {
-        val popup = PopupMenu(this, anchor)
+        val popup = UiHelpers.popupMenu(this, anchor)
         popup.menu.add(0, 1, 0, "Reply")
         popup.menu.add(0, 2, 0, "Mark read")
         popup.menu.add(0, 3, 0, "Copy body")

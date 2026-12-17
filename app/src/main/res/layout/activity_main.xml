@@ -64,7 +64,7 @@
         android:layout_margin="16dp"
         android:contentDescription="Next main comment (long-press for previous)"
         android:src="@drawable/ic_arrow_down_white"
-        android:tint="@android:color/white"
+        android:tint="?attr/colorOnPrimary"
         android:visibility="gone"
         app:backgroundTint="?attr/colorPrimary" />
 

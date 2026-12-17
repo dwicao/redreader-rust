@@ -266,7 +266,7 @@ open class CommentListingActivity : BaseActivity(), CommentAdapter.Callbacks {
     }
 
     override fun onCommentMenu(comment: RustComment, anchor: View) {
-        val popup = PopupMenu(this, anchor)
+        val popup = UiHelpers.popupMenu(this, anchor)
         val menu = popup.menu
         menu.add(0, 1, 0, "Reply")
         val mine = AccountManager.isLoggedIn() && comment.author == Prefs.username

@@ -62,6 +62,7 @@
 		<item name="alertDialogTheme">@style/RR.Dark.Dialog.Alert</item>
         <item name="materialAlertDialogTheme">@style/RR.MaterialOverlay.Dialog.Alert</item>
 		<item name="rrActionBarPopupThemeStyle">@style/RR.PopupTheme.Dark</item>
+		<item name="android:actionBarPopupTheme">@style/RR.PopupTheme.Dark</item>
 		<item name="rrPopupBackgroundCol">#2C2C2C</item>
 		<item name="textAppearanceLargePopupMenu">@style/RR.PopupMenu.ItemText</item>
 		<item name="textAppearanceSmallPopupMenu">@style/RR.PopupMenu.ItemText</item>
@@ -181,6 +182,7 @@
 		<item name="rrLoadingRingBackgroundCol">#323232</item>
 
 		<item name="rrActionBarPopupThemeStyle">@style/RR.PopupTheme.Dark</item>
+		<item name="android:actionBarPopupTheme">@style/RR.PopupTheme.Dark</item>
 		<item name="rrPopupBackgroundCol">#3C3C3C</item>
 
 		<item name="actionBarSize">48dp</item>
@@ -254,6 +256,7 @@
 		<item name="rrLoadingRingBackgroundCol">#000000</item>
 
 		<item name="rrActionBarPopupThemeStyle">@style/RR.PopupTheme.Dark</item>
+		<item name="android:actionBarPopupTheme">@style/RR.PopupTheme.Dark</item>
 		<item name="rrPopupBackgroundCol">#1C1C1C</item>
 
 		<item name="actionBarSize">48dp</item>
@@ -308,6 +311,7 @@
 		<item name="android:windowBackground">@color/settingsWindowBackground</item>
 
 		<item name="rrActionBarPopupThemeStyle">@style/RR.PopupTheme.Dark</item>
+		<item name="android:actionBarPopupTheme">@style/RR.PopupTheme.Dark</item>
 		<item name="rrPopupBackgroundCol">#2C2C2C</item>
 		<item name="textAppearanceLargePopupMenu">@style/RR.PopupMenu.ItemText</item>
 		<item name="textAppearanceSmallPopupMenu">@style/RR.PopupMenu.ItemText</item>
@@ -327,6 +331,7 @@
 		<item name="android:windowBackground">@color/lightWindowBackground</item>
 
 		<item name="rrActionBarPopupThemeStyle">@style/RR.PopupTheme.Light</item>
+		<item name="android:actionBarPopupTheme">@style/RR.PopupTheme.Light</item>
 		<item name="rrPopupBackgroundCol">#FFFFFF</item>
 		<item name="textAppearanceLargePopupMenu">@style/RR.PopupMenu.ItemText</item>
 		<item name="textAppearanceSmallPopupMenu">@style/RR.PopupMenu.ItemText</item>
@@ -383,6 +388,7 @@
 		<item name="alertDialogTheme">@style/RR.Dark.Dialog.Alert</item>
         <item name="materialAlertDialogTheme">@style/RR.MaterialOverlay.Dialog.Alert</item>
 		<item name="rrActionBarPopupThemeStyle">@style/RR.PopupTheme.Light</item>
+		<item name="android:actionBarPopupTheme">@style/RR.PopupTheme.Light</item>
 		<item name="rrPopupBackgroundCol">#FFFFFF</item>
 		<item name="textAppearanceLargePopupMenu">@style/RR.PopupMenu.ItemText</item>
 		<item name="textAppearanceSmallPopupMenu">@style/RR.PopupMenu.ItemText</item>

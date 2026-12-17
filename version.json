@@ -1,9 +1,9 @@
 {
-  "version": "1.63-rust28",
-  "versionCode": 196,
-  "tag": "v1.63-rust28",
-  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.63-rust28/RedReaderRust-v1.63-rust28.apk",
+  "version": "1.63-rust29",
+  "versionCode": 197,
+  "tag": "v1.63-rust29",
+  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.63-rust29/RedReaderRust-v1.63-rust29.apk",
   "sha256": "",
   "size": 0,
-  "releaseNotes": "Subreddit mentions r/name and /r/name in comments/selftext are now tappable links into the in-app subreddit (Rust markdown, with word-boundary guards so code spans, link labels and full URLs are untouched). Long-pressing anywhere on a comment body (not just its header) opens the comment menu. Custom subreddit lists: clearer dialog with your example format (indonesia+wkwkwkland+finansial+karir), comma/space separators accepted, and the combined-feed API path now uses Reddit's literal '+' separator instead of %2B."
+  "releaseNotes": "Contrast audit: all popup menus (post menu, comment menus, inbox, image viewer) are now built through a themed wrapper (RR.PopupTheme.Dark/Light by current theme kind) with explicit contrasting text colours, and android:actionBarPopupTheme is wired in every theme variant (the custom rrActionBarPopupThemeStyle attr was set but never consumed — that was the black-text-on-black-menu bug). The comments FAB arrow tints with ?attr/colorOnPrimary instead of hardcoded white, theme-colour fallbacks are night-aware, and adapter primary-colour fallbacks no longer default to plain white/black."
 }

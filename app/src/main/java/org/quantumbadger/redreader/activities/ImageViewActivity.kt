@@ -690,7 +690,7 @@ class ImageViewActivity : BaseActivity() {
 
     private fun showImageMenu() {
         val anchor = if (webView.visibility == View.VISIBLE) webView else imageView
-        val popup = PopupMenu(this, anchor)
+        val popup = UiHelpers.popupMenu(this, anchor)
         popup.menu.add(0, 1, 0, "Share image")
         popup.menu.add(0, 2, 0, "Copy URL")
         popup.menu.add(0, 3, 0, "Open in browser")

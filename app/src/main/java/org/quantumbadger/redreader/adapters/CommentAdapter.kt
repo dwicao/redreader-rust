@@ -79,9 +79,7 @@ class CommentAdapter(private val callbacks: Callbacks) :
 
     /** Re-read prefs/theme; returns true when a value actually changed. */
     fun refreshPrefs(context: Context): Boolean {
-        val typed = context.obtainStyledAttributes(intArrayOf(android.R.attr.textColorPrimary))
-        val newPrimary = typed.getColor(0, Color.WHITE)
-        typed.recycle()
+        val newPrimary = UiHelpers.resolveThemeColor(context, android.R.attr.textColorPrimary)
         val night = (context.resources.configuration.uiMode and
             Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
         val newHeaderTitle = Prefs.fontScaleFor(context, R.string.pref_appearance_fontscale_post_header_titles_key)

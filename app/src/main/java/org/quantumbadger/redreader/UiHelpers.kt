@@ -26,8 +26,10 @@ import android.text.style.ClickableSpan
 import android.text.style.ImageSpan
 import android.text.method.LinkMovementMethod
 import android.text.style.URLSpan
+import android.view.ContextThemeWrapper
 import android.view.View
 import android.view.animation.DecelerateInterpolator
+import android.widget.PopupMenu
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
@@ -74,12 +76,32 @@ object UiHelpers {
         return if (w > 0 && h > 0) Pair(w, h) else null
     }
 
-    /** Resolves a theme color attribute (framework or RR custom attrs). */
+    /** Resolves a theme color attribute (framework or RR custom attrs).
+     *  The fallback is night-aware so a missing attribute can never
+     *  resolve to invisible black-on-dark (or white-on-light). */
     fun resolveThemeColor(context: Context, attrResId: Int): Int {
+        val night = (context.resources.configuration.uiMode and
+            android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
         val typed = context.obtainStyledAttributes(intArrayOf(attrResId))
-        val color = typed.getColor(0, Color.BLACK)
+        val color = typed.getColor(0, if (night) Color.WHITE else Color.BLACK)
         typed.recycle()
         return color
+    }
+
+    /**
+     * PopupMenu wrapped in the RR popup theme matching the current
+     * dark/light kind. Bare `PopupMenu(activity, …)` inherits whichever
+     * popup styling the activity theme happens to resolve, which
+     * produced black text on black menus — always build via this.
+     */
+    fun popupMenu(context: Context, anchor: View): PopupMenu {
+        val themed = ContextThemeWrapper(
+            context,
+            if (Prefs.isDarkTheme(context)) R.style.RR_PopupTheme_Dark
+            else R.style.RR_PopupTheme_Light
+        )
+        return PopupMenu(themed, anchor)
     }
 
     /**

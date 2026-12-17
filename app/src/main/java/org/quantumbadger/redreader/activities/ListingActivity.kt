@@ -550,7 +550,7 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
     }
 
     protected fun showPostMenu(post: RustPost, anchor: View) {
-        val popup = PopupMenu(this, anchor)
+        val popup = UiHelpers.popupMenu(this, anchor)
         val menu = popup.menu
         menu.add(0, 1, 0, "Open comments")
         if (!post.isSelf && post.findUrl.isNotEmpty()) {
@@ -680,7 +680,7 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
     }
 
     private fun showUserCommentMenu(comment: RustComment, anchor: View) {
-        val popup = PopupMenu(this, anchor)
+        val popup = UiHelpers.popupMenu(this, anchor)
         popup.menu.add(0, 1, 0, "Copy text")
         if (comment.context.isNotEmpty()) popup.menu.add(0, 2, 0, "Open context")
         popup.menu.add(0, 3, 0, "u/${comment.author} (posts)")
