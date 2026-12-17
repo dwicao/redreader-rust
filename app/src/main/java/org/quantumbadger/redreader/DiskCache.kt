@@ -1,6 +1,7 @@
 package org.quantumbadger.redreader
 
 import android.content.Context
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
@@ -56,10 +57,30 @@ object DiskCache {
 
     /** Deletes entries not touched within [maxAgeMs]; returns freed bytes. */
     fun prune(context: Context, maxAgeMs: Long): Long {
+        val files = dir(context).listFiles()?.toList().orEmpty()
+        if (files.isEmpty()) return 0L
+        // One batched Rust call decides the whole directory's fate
+        // (same freshness rule as isFresh) instead of one JNI call per file.
+        val entries = JSONArray()
+        files.forEach { file ->
+            entries.put(
+                JSONObject()
+                    .put("name", file.name)
+                    .put("modified", file.lastModified())
+            )
+        }
+        val delete = RustCore.call(
+            "cache.prune_plan",
+            JSONObject()
+                .put("entries", entries)
+                .put("nowMs", System.currentTimeMillis())
+                .put("maxAgeMs", maxAgeMs)
+        ).optJSONArray("delete") ?: return 0L
+        val names = mutableSetOf<String>()
+        for (i in 0 until delete.length()) names.add(delete.optString(i))
         var freed = 0L
-        val now = System.currentTimeMillis()
-        dir(context).listFiles()?.forEach { file ->
-            if (!isFresh(now, file.lastModified(), maxAgeMs)) {
+        files.forEach { file ->
+            if (file.name in names) {
                 freed += file.length()
                 runCatching { file.delete() }
             }

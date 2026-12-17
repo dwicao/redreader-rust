@@ -682,6 +682,183 @@ pub fn cache_fresh(now_ms: i64, last_modified_ms: i64, max_age_ms: i64) -> bool 
     now_ms - last_modified_ms <= max_age_ms
 }
 
+/// Batch prune decision for a cache directory: names of entries that are no
+/// longer fresh (same freshness rule as [cache_fresh]). The caller lists
+/// the directory and deletes the returned names — one JNI call per prune
+/// instead of one freshness call per file.
+pub fn prune_plan(entries: &[(String, i64)], now_ms: i64, max_age_ms: i64) -> Vec<String> {
+    entries
+        .iter()
+        .filter(|(_, modified)| !cache_fresh(now_ms, *modified, max_age_ms))
+        .map(|(name, _)| name.clone())
+        .collect()
+}
+
+/// Unread-inbox diff: fetched ids that are not in the known set, in fetch
+/// order, duplicates removed.
+pub fn inbox_new_ids(known: &[String], fetched: &[String]) -> Vec<String> {
+    use std::collections::HashSet;
+    let known_set: HashSet<&str> = known.iter().map(|s| s.as_str()).collect();
+    let mut seen: HashSet<&str> = HashSet::new();
+    let mut out = Vec::new();
+    for id in fetched {
+        if !known_set.contains(id.as_str()) && seen.insert(id.as_str()) {
+            out.push(id.clone());
+        }
+    }
+    out
+}
+
+/// One flattened comment row as the visible-rows computation needs it.
+/// `reaction_hit` is precomputed by the caller (it owns the body text;
+/// transferring full bodies across JNI on every rebuild would be wasteful).
+pub struct CommentRowIn {
+    pub name: String,
+    pub depth: i64,
+    pub author: String,
+    pub collapsed: bool,
+    pub stickied: bool,
+    pub score: i64,
+    pub reaction_hit: bool,
+    pub is_more: bool,
+}
+
+fn is_bot_author(author: &str) -> bool {
+    author.to_lowercase().contains("bot")
+}
+
+fn should_auto_collapse(
+    row: &CommentRowIn,
+    manual: &std::collections::HashSet<String>,
+    collapse_bots: bool,
+    sticky_mode: &str,
+    collapse_reaction: bool,
+    hide_few: bool,
+    min_score: i64,
+) -> bool {
+    if manual.contains(&row.name) {
+        return false;
+    }
+    if collapse_bots && is_bot_author(&row.author) {
+        return true;
+    }
+    if row.stickied {
+        match sticky_mode {
+            "always" => return true,
+            "only_bots" => {
+                if is_bot_author(&row.author) {
+                    return true;
+                }
+            }
+            _ => {}
+        }
+    }
+    if collapse_reaction && row.reaction_hit {
+        return true;
+    }
+    if hide_few && row.score < min_score {
+        return true;
+    }
+    false
+}
+
+/// Computes which flattened comment rows are visible, mirroring the
+/// semantics the Kotlin adapter had: descendants of collapsed comments are
+/// hidden, blocked authors' whole subtrees are hidden (when enabled), and
+/// preference-driven auto-collapse applies unless the user toggled the
+/// comment manually. Returns `(visible row indices, names the caller
+/// should mark collapsed due to auto-collapse)`.
+#[allow(clippy::too_many_arguments)]
+pub fn visible_comment_rows(
+    rows: &[CommentRowIn],
+    manual: &std::collections::HashSet<String>,
+    hide_blocked: bool,
+    blocked: &std::collections::HashSet<String>,
+    collapse_bots: bool,
+    sticky_mode: &str,
+    collapse_reaction: bool,
+    hide_few: bool,
+    min_score: i64,
+) -> (Vec<usize>, Vec<String>) {
+    let mut visible = Vec::new();
+    let mut auto_collapsed = Vec::new();
+    let mut skip_depth: i64 = -1;
+    for (i, row) in rows.iter().enumerate() {
+        if skip_depth >= 0 && row.depth > skip_depth {
+            continue;
+        }
+        skip_depth = -1;
+        if row.is_more {
+            visible.push(i);
+            continue;
+        }
+        if hide_blocked && blocked.contains(&row.author) {
+            skip_depth = row.depth;
+            continue;
+        }
+        let mut collapsed = row.collapsed;
+        if should_auto_collapse(
+            row,
+            manual,
+            collapse_bots,
+            sticky_mode,
+            collapse_reaction,
+            hide_few,
+            min_score,
+        ) {
+            collapsed = true;
+            auto_collapsed.push(row.name.clone());
+        }
+        visible.push(i);
+        if collapsed {
+            skip_depth = row.depth;
+        }
+    }
+    (visible, auto_collapsed)
+}
+
+/// Preference snapshot parsers (batched: one JNI call returns every parsed
+/// numeric/list/font value the Kotlin shell needs, instead of one call per
+/// getter per refresh).
+pub fn snapshot_int(raw: &str, fallback: i64) -> i64 {
+    raw.trim().parse::<i64>().unwrap_or(fallback)
+}
+
+pub fn snapshot_hours_ms(raw: &str, fallback_hours: i64) -> i64 {
+    raw.trim().parse::<i64>().unwrap_or(fallback_hours) * 3_600_000
+}
+
+pub fn snapshot_float(raw: &str, fallback: f64) -> f64 {
+    raw.trim().parse::<f64>().unwrap_or(fallback)
+}
+
+/// Thumbnail size ratio from the stored dp value (64dp = 1x, clamped).
+pub fn snapshot_ratio64(raw: &str) -> f64 {
+    let dp = raw.trim().parse::<f64>().unwrap_or(64.0);
+    (dp / 64.0).clamp(0.25, 4.0)
+}
+
+/// Comma/whitespace separated, lowercased, non-empty terms (filter lists).
+pub fn snapshot_split(raw: &str) -> Vec<String> {
+    raw.split(|c: char| c == ',' || c.is_whitespace())
+        .map(|s| s.trim().to_lowercase())
+        .filter(|s| !s.is_empty())
+        .collect()
+}
+
+/// Inline comment-media max height: "none" -> 10000, "custom" -> parsed
+/// custom value, otherwise the parsed raw value (default 240).
+pub fn snapshot_max_height(raw: &str, custom_raw: &str) -> i64 {
+    let r = raw.trim().to_lowercase();
+    if r == "none" {
+        10000
+    } else if r == "custom" {
+        custom_raw.trim().parse::<i64>().unwrap_or(240)
+    } else {
+        r.parse::<i64>().unwrap_or(240)
+    }
+}
+
 /// Bitmap sample size: halve while either dimension stays >= max_dim.
 pub fn sample_size(width: i64, height: i64, max_dimension: i64) -> i64 {
     let max_dimension = max_dimension.max(1);
@@ -1050,6 +1227,131 @@ mod tests {
         assert_eq!(resolve_font_scale("-1", "1.1"), 1.1);
         assert_eq!(resolve_font_scale("", ""), 1.0);
         assert_eq!(resolve_font_scale("junk", "0"), 1.0);
+    }
+
+    #[test]
+    fn prune_plan_and_inbox_diff_cases() {
+        // Boundary: age == max_age is still fresh; older is pruned.
+        let entries = vec![
+            ("fresh".to_string(), 900),
+            ("edge".to_string(), 0),
+            ("stale".to_string(), -1),
+        ];
+        assert_eq!(prune_plan(&entries, 1000, 1000), vec!["stale"]);
+        assert!(prune_plan(&[], 1000, 1000).is_empty());
+
+        assert_eq!(
+            inbox_new_ids(
+                &["t4_a".to_string(), "t4_b".to_string()],
+                &[
+                    "t4_b".to_string(),
+                    "t4_c".to_string(),
+                    "t4_c".to_string(),
+                    "t4_a".to_string(),
+                    "t4_d".to_string()
+                ]
+            ),
+            vec!["t4_c", "t4_d"]
+        );
+        assert!(inbox_new_ids(&[], &[]).is_empty());
+    }
+
+    #[test]
+    fn snapshot_parser_cases() {
+        assert_eq!(snapshot_int(" -7 ", -4), -7);
+        assert_eq!(snapshot_int("junk", -4), -4);
+        assert_eq!(snapshot_hours_ms("2", 1), 7_200_000);
+        assert_eq!(snapshot_hours_ms("", 720), 720 * 3_600_000);
+        assert_eq!(snapshot_float("1.5", 1.0), 1.5);
+        assert_eq!(snapshot_float("x", 1.0), 1.0);
+        assert_eq!(snapshot_ratio64("64"), 1.0);
+        assert_eq!(snapshot_ratio64("128"), 2.0);
+        assert_eq!(snapshot_ratio64("9999"), 4.0);
+        assert_eq!(snapshot_ratio64("junk"), 1.0);
+        assert_eq!(
+            snapshot_split("Giphy.com, tenor.com  , ,GIF"),
+            vec!["giphy.com", "tenor.com", "gif"]
+        );
+        assert!(snapshot_split(" , ").is_empty());
+        assert_eq!(snapshot_max_height("none", "240"), 10000);
+        assert_eq!(snapshot_max_height("custom", "300"), 300);
+        assert_eq!(snapshot_max_height("custom", "junk"), 240);
+        assert_eq!(snapshot_max_height("180", "300"), 180);
+        assert_eq!(snapshot_max_height("", "300"), 240);
+    }
+
+    #[test]
+    fn visible_rows_cases() {
+        use std::collections::HashSet;
+        fn row(
+            name: &str,
+            depth: i64,
+            author: &str,
+            collapsed: bool,
+            stickied: bool,
+            score: i64,
+            reaction_hit: bool,
+            is_more: bool,
+        ) -> CommentRowIn {
+            CommentRowIn {
+                name: name.to_string(),
+                depth,
+                author: author.to_string(),
+                collapsed,
+                stickied,
+                score,
+                reaction_hit,
+                is_more,
+            }
+        }
+        let rows = vec![
+            row("t1_a", 0, "alice", false, false, 10, false, false),
+            row("t1_b", 1, "SomeBot", false, false, 5, false, false),
+            row("t1_c", 2, "carol", false, false, 3, false, false),
+            row("t1_d", 1, "dave", true, false, 1, false, false),
+            row("t1_e", 2, "erin", false, false, 1, false, false),
+            row("t1_f", 1, "nobody", false, false, -9, false, false),
+            row("t1_g", 1, "blockedguy", false, false, 7, false, false),
+            row("t1_h", 2, "heidi", false, false, 7, false, false),
+            row("t1_i", 2, "ivan", false, false, 7, true, false),
+            row("m1", 1, "", false, false, 0, false, true),
+            row("t1_j", 1, "stickymod", false, true, 4, false, false),
+        ];
+        let manual: HashSet<String> = ["t1_b".to_string()].into_iter().collect();
+        let blocked: HashSet<String> = ["blockedguy".to_string()].into_iter().collect();
+        let (visible, auto) = visible_comment_rows(
+            &rows,
+            &manual,
+            true,
+            &blocked,
+            true,
+            "always",
+            true,
+            true,
+            -4,
+        );
+        // b: bot but manual -> stays expanded, child c visible.
+        // d: manually collapsed -> e hidden. f: score -9 < -4 -> auto-collapsed.
+        // g: blocked -> whole subtree (h, i) hidden. m1 more-row visible.
+        // j: stickied + always -> auto-collapsed.
+        assert_eq!(visible, vec![0, 1, 2, 3, 5, 9, 10]);
+        assert_eq!(auto, vec!["t1_f", "t1_j"]);
+
+        // hide_blocked off: g/h/i visible (i not auto: reaction needs flag;
+        // here collapse_reaction=true but i is depth2 under g, visible).
+        let (visible2, auto2) = visible_comment_rows(
+            &rows,
+            &manual,
+            false,
+            &blocked,
+            true,
+            "always",
+            true,
+            true,
+            -4,
+        );
+        assert_eq!(visible2, vec![0, 1, 2, 3, 5, 6, 7, 8, 9, 10]);
+        assert_eq!(auto2, vec!["t1_i", "t1_f", "t1_j"]);
     }
 
     #[test]

@@ -3,6 +3,7 @@ package org.quantumbadger.redreader.adapters
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Canvas
+import org.json.JSONArray
 import org.json.JSONObject
 import org.quantumbadger.redreader.RustCore
 import android.graphics.Color
@@ -239,51 +240,96 @@ class CommentAdapter(private val callbacks: Callbacks) :
         notifyRowsChanged(oldVisible, hadHeader, false)
     }
 
-    private fun isBotAuthor(author: String): Boolean =
-        author.lowercase().contains("bot")
-
-    /** Preference-driven auto-collapse (blocked-hidden is handled by skipping). */
-    private fun shouldAutoCollapse(comment: RustComment): Boolean {
-        if (comment.name in manualToggles) return false
-        if (collapseBots && isBotAuthor(comment.author)) return true
-        if (comment.stickied) {
-            when (collapseStickyMode) {
-                "always" -> return true
-                "only_bots" -> if (isBotAuthor(comment.author)) return true
-            }
-        }
-        if (collapseReaction) {
-            val body = comment.body.lowercase()
-            if (reactionDomains.any { it.isNotEmpty() && it in body }) return true
-        }
-        if (hideFew && comment.score < commentMinScore) return true
-        return false
-    }
-
-    /** Recomputes visible rows, hiding descendants of collapsed comments. */
+    /**
+     * Recomputes visible rows in the Rust core (`comments.visible_rows`):
+     * descendants of collapsed comments and of blocked authors are hidden,
+     * and preference-driven auto-collapse (bots/sticky/reaction GIFs/
+     * low score) applies unless the user toggled a comment manually.
+     * The reaction-GIF domain check stays here because it scans the body
+     * text this adapter already owns; only the outcome crosses JNI.
+     */
     fun rebuild() {
-        val result = mutableListOf<Any>()
-        var skipDepth = -1
+        if (allRows.isEmpty()) {
+            visibleRows = emptyList()
+            return
+        }
+        val rows = JSONArray()
         for (row in allRows) {
             when (row) {
                 is RustComment -> {
-                    if (skipDepth >= 0 && row.depth > skipDepth) continue
-                    skipDepth = -1
-                    if (hideBlockedUsers && row.author in blockedUsers) {
-                        skipDepth = row.depth
-                        continue
+                    val reactionHit = collapseReaction && reactionDomains.any { domain ->
+                        domain.isNotEmpty() && domain in row.body.lowercase()
                     }
-                    if (shouldAutoCollapse(row)) row.collapsed = true
-                    result.add(row)
-                    if (row.collapsed) skipDepth = row.depth
+                    rows.put(
+                        JSONObject()
+                            .put("name", row.name)
+                            .put("depth", row.depth)
+                            .put("author", row.author)
+                            .put("collapsed", row.collapsed)
+                            .put("stickied", row.stickied)
+                            .put("score", row.score)
+                            .put("reactionHit", reactionHit)
+                            .put("isMore", false)
+                    )
                 }
-                is RustMore -> {
-                    if (skipDepth >= 0 && row.depth > skipDepth) continue
-                    result.add(row)
-                }
+                is RustMore -> rows.put(
+                    JSONObject()
+                        .put("name", row.name)
+                        .put("depth", row.depth)
+                        .put("author", "")
+                        .put("collapsed", false)
+                        .put("stickied", false)
+                        .put("score", 0)
+                        .put("reactionHit", false)
+                        .put("isMore", true)
+                )
+                else -> rows.put(
+                    JSONObject()
+                        .put("name", "")
+                        .put("depth", 0)
+                        .put("author", "")
+                        .put("collapsed", false)
+                        .put("stickied", false)
+                        .put("score", 0)
+                        .put("reactionHit", false)
+                        .put("isMore", true)
+                )
             }
         }
-        visibleRows = result
+        val out = runCatching {
+            RustCore.call(
+                "comments.visible_rows",
+                JSONObject()
+                    .put("rows", rows)
+                    .put("manual", JSONArray(manualToggles.toList()))
+                    .put("blocked", JSONArray(blockedUsers.toList()))
+                    .put("hideBlocked", hideBlockedUsers)
+                    .put("collapseBots", collapseBots)
+                    .put("stickyMode", collapseStickyMode)
+                    .put("collapseReaction", collapseReaction)
+                    .put("hideFew", hideFew)
+                    .put("minScore", commentMinScore.toLong())
+            )
+        }.getOrNull()
+        if (out == null) {
+            // Rust core unavailable: show everything rather than nothing.
+            visibleRows = allRows.toList()
+            return
+        }
+        val auto = out.optJSONArray("autoCollapsed")
+        if (auto != null && auto.length() > 0) {
+            val names = mutableSetOf<String>()
+            for (i in 0 until auto.length()) names.add(auto.optString(i))
+            for (row in allRows) {
+                if (row is RustComment && row.name in names) row.collapsed = true
+            }
+        }
+        val visible = out.optJSONArray("visible")
+        visibleRows = if (visible == null) {
+            allRows.toList()
+        } else {
+            List(visible.length()) { allRows[visible.optInt(it)] }
+        }
     }
 
     fun toggleCollapse(comment: RustComment) {

@@ -731,6 +731,126 @@ pub fn dispatch(method: &str, args: &Value) -> Result<Value, String> {
             );
             Ok(json!({"load": load, "chainCount": chain_count}))
         }
+        "cache.prune_plan" => {
+            let entries: Vec<(String, i64)> = args
+                .get("entries")
+                .and_then(|v| v.as_array())
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|e| {
+                            Some((
+                                e.get("name")?.as_str()?.to_string(),
+                                e.get("modified").and_then(|v| v.as_i64()).unwrap_or(0),
+                            ))
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            let delete = util::prune_plan(
+                &entries,
+                arg_i64_default(args, "nowMs", 0),
+                arg_i64_default(args, "maxAgeMs", 0),
+            );
+            Ok(json!({"delete": delete}))
+        }
+        "inbox.new_ids" => {
+            let to_strings = |key: &str| -> Vec<String> {
+                args.get(key)
+                    .and_then(|v| v.as_array())
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(|x| x.as_str().map(|s| s.to_string()))
+                            .collect()
+                    })
+                    .unwrap_or_default()
+            };
+            Ok(json!({
+                "ids": util::inbox_new_ids(&to_strings("known"), &to_strings("fetched"))
+            }))
+        }
+        "comments.visible_rows" => {
+            use std::collections::HashSet;
+            let rows: Vec<util::CommentRowIn> = args
+                .get("rows")
+                .and_then(|v| v.as_array())
+                .map(|arr| {
+                    arr.iter()
+                        .map(|r| util::CommentRowIn {
+                            name: r.get("name").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                            depth: r.get("depth").and_then(|v| v.as_i64()).unwrap_or(0),
+                            author: r.get("author").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                            collapsed: r.get("collapsed").and_then(|v| v.as_bool()).unwrap_or(false),
+                            stickied: r.get("stickied").and_then(|v| v.as_bool()).unwrap_or(false),
+                            score: r.get("score").and_then(|v| v.as_i64()).unwrap_or(0),
+                            reaction_hit: r.get("reactionHit").and_then(|v| v.as_bool()).unwrap_or(false),
+                            is_more: r.get("isMore").and_then(|v| v.as_bool()).unwrap_or(false),
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            let to_set = |key: &str| -> HashSet<String> {
+                args.get(key)
+                    .and_then(|v| v.as_array())
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(|x| x.as_str().map(|s| s.to_string()))
+                            .collect()
+                    })
+                    .unwrap_or_default()
+            };
+            let (visible, auto) = util::visible_comment_rows(
+                &rows,
+                &to_set("manual"),
+                args.get("hideBlocked").and_then(|v| v.as_bool()).unwrap_or(false),
+                &to_set("blocked"),
+                args.get("collapseBots").and_then(|v| v.as_bool()).unwrap_or(false),
+                args.get("stickyMode").and_then(|v| v.as_str()).unwrap_or("only_bots"),
+                args.get("collapseReaction").and_then(|v| v.as_bool()).unwrap_or(false),
+                args.get("hideFew").and_then(|v| v.as_bool()).unwrap_or(false),
+                arg_i64_default(args, "minScore", -4),
+            );
+            Ok(json!({"visible": visible, "autoCollapsed": auto}))
+        }
+        "prefs.snapshot" => {
+            // Fonts: global + the 7 category raws in fixed order.
+            let fonts_in = args.get("fonts").cloned().unwrap_or(json!(null));
+            let global_raw = fonts_in
+                .get("global")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            let mut fonts: Vec<f64> = vec![util::resolve_font_scale(global_raw, global_raw) as f64];
+            if let Some(arr) = fonts_in.get("values").and_then(|v| v.as_array()) {
+                for v in arr {
+                    let raw = v.as_str().unwrap_or("");
+                    fonts.push(util::resolve_font_scale(raw, global_raw) as f64);
+                }
+            }
+            let mut values = serde_json::Map::new();
+            if let Some(arr) = args.get("nums").and_then(|v| v.as_array()) {
+                for e in arr {
+                    let id = e.get("id").and_then(|v| v.as_str()).unwrap_or("");
+                    if id.is_empty() {
+                        continue;
+                    }
+                    let kind = e.get("kind").and_then(|v| v.as_str()).unwrap_or("");
+                    let raw = e.get("raw").and_then(|v| v.as_str()).unwrap_or("");
+                    let raw2 = e.get("raw2").and_then(|v| v.as_str()).unwrap_or("");
+                    let fb_i = e.get("fallback").and_then(|v| v.as_i64()).unwrap_or(0);
+                    let fb_f = e.get("fallback").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                    let value = match kind {
+                        "int" => json!(util::snapshot_int(raw, fb_i)),
+                        "hours_ms" => json!(util::snapshot_hours_ms(raw, fb_i)),
+                        "float" => json!(util::snapshot_float(raw, fb_f)),
+                        "ratio64" => json!(util::snapshot_ratio64(raw)),
+                        "split" => json!(util::snapshot_split(raw)),
+                        "max_height" => json!(util::snapshot_max_height(raw, raw2)),
+                        _ => continue,
+                    };
+                    values.insert(id.to_string(), value);
+                }
+            }
+            Ok(json!({"fonts": fonts, "values": values}))
+        }
         "viewer.swipe_page" => Ok(json!({
             "page": util::swipe_page(
                 arg_f64_default(args, "dx", 0.0),

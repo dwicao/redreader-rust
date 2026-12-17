@@ -10,8 +10,10 @@ import android.content.Intent
 import android.os.Build
 import android.os.SystemClock
 import androidx.core.app.NotificationCompat
+import org.json.JSONArray
 import org.json.JSONObject
 import org.quantumbadger.redreader.AccountManager
+import org.quantumbadger.redreader.RustCore
 import org.quantumbadger.redreader.Prefs
 import org.quantumbadger.redreader.R
 import org.quantumbadger.redreader.RedditApi
@@ -36,9 +38,21 @@ class NewMessageChecker : BroadcastReceiver() {
                 )
                 val raw = RedditApi.getJsonText(context, path, fresh = true)
                 val parsed = RedditApi.parseListing(raw)
-                val count = parsed.messages.size
-                if (count > 0) {
-                    notifyNewMessages(context, count)
+                // Diff against the ids seen on previous polls (Rust):
+                // only genuinely new messages notify, instead of
+                // re-notifying the same unread set every hour.
+                val fetchedIds = parsed.messages
+                    .map { it.name.ifEmpty { it.id } }
+                    .filter { it.isNotEmpty() }
+                val newIds = RustCore.call(
+                    "inbox.new_ids",
+                    JSONObject()
+                        .put("known", JSONArray(Prefs.knownMessageIds()))
+                        .put("fetched", JSONArray(fetchedIds))
+                ).optJSONArray("ids") ?: JSONArray()
+                Prefs.setKnownMessageIds(fetchedIds)
+                if (newIds.length() > 0) {
+                    notifyNewMessages(context, newIds.length())
                 }
             } catch (e: Exception) {
                 // Silent: token may need a fresh login; next alarm retries.

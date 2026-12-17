@@ -155,9 +155,30 @@ object ImageLoader {
 
     fun pruneOld(context: Context, maxAgeMs: Long) {
         val dir = File(context.cacheDir, "images")
-        val now = System.currentTimeMillis()
-        dir.listFiles()?.forEach { file ->
-            if (now - file.lastModified() > maxAgeMs) runCatching { file.delete() }
+        val files = dir.listFiles()?.toList().orEmpty()
+        if (files.isEmpty()) return
+        // Batched Rust prune decision (same age rule as before).
+        val entries = org.json.JSONArray()
+        files.forEach { file ->
+            entries.put(
+                org.json.JSONObject()
+                    .put("name", file.name)
+                    .put("modified", file.lastModified())
+            )
+        }
+        val delete = runCatching {
+            RustCore.call(
+                "cache.prune_plan",
+                org.json.JSONObject()
+                    .put("entries", entries)
+                    .put("nowMs", System.currentTimeMillis())
+                    .put("maxAgeMs", maxAgeMs)
+            ).optJSONArray("delete")
+        }.getOrNull() ?: return
+        val names = mutableSetOf<String>()
+        for (i in 0 until delete.length()) names.add(delete.optString(i))
+        files.forEach { file ->
+            if (file.name in names) runCatching { file.delete() }
         }
     }
 

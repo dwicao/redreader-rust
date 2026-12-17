@@ -23,6 +23,7 @@ object Prefs {
     fun init(context: Context) {
         if (!::prefs.isInitialized) {
             prefs = PreferenceManager.getDefaultSharedPreferences(context.applicationContext)
+            prefs.registerOnSharedPreferenceChangeListener(prefChangeListener)
         }
         // Persist a stable device id for the anonymous OAuth device grant.
         if (!prefs.contains(KEY_DEVICE_ID) || prefs.getString(KEY_DEVICE_ID, null).isNullOrEmpty()) {
@@ -43,10 +44,151 @@ object Prefs {
     private const val KEY_READ_POSTS = "rr_rust_read_post_ids"
     private const val KEY_NOTIFICATIONS = "rr_rust_message_notifications"
 
+    // --- parsed-value snapshot (rust36) ------------------------------------
+    // Font scales and the numeric/list settings below were previously
+    // parsed one getter at a time (a JNI call each, on every adapter
+    // refresh). ensureSnapshot() now fetches them all in ONE Rust call
+    // (`prefs.snapshot`); raw values still come from SharedPreferences
+    // here. Any preference change invalidates the snapshot. Getters fall
+    // back to direct parsing if the snapshot cannot be built.
+
+    private val snapshotLock = Any()
+
+    @Volatile
+    private var snapshotValues: JSONObject? = null
+
+    @Volatile
+    private var snapshotFonts: JSONArray? = null
+
+    private val prefChangeListener =
+        SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+            synchronized(snapshotLock) {
+                snapshotValues = null
+                snapshotFonts = null
+            }
+        }
+
+    /** Category font-scale keys in snapshot order (index = fonts index - 1). */
+    private val fontCategoryKeys = listOf(
+        R.string.pref_appearance_fontscale_posts_key,
+        R.string.pref_appearance_fontscale_post_subtitles_key,
+        R.string.pref_appearance_fontscale_post_header_titles_key,
+        R.string.pref_appearance_fontscale_post_header_subtitles_key,
+        R.string.pref_appearance_fontscale_comment_headers_key,
+        R.string.pref_appearance_fontscale_bodytext_key,
+        R.string.pref_appearance_fontscale_linkbuttons_key
+    )
+
+    private fun ensureSnapshot(context: Context) {
+        if (snapshotValues != null) return
+        synchronized(snapshotLock) {
+            if (snapshotValues != null) return
+            runCatching {
+                val globalRaw = prefs.getString(
+                    context.getString(R.string.pref_appearance_fontscale_global_key), null
+                ) ?: ""
+                val fontVals = JSONArray()
+                for (res in fontCategoryKeys) {
+                    fontVals.put(prefs.getString(context.getString(res), null) ?: "")
+                }
+                val nums = JSONArray()
+                fun num(
+                    id: String, kind: String, raw: String, fallback: Number,
+                    raw2: String = ""
+                ) {
+                    nums.put(
+                        JSONObject()
+                            .put("id", id)
+                            .put("kind", kind)
+                            .put("raw", raw)
+                            .put("raw2", raw2)
+                            .put("fallback", fallback)
+                    )
+                }
+                num(
+                    "commentMinScore", "int",
+                    stringPref(context, R.string.pref_behaviour_comment_min_key, "-4"), -4
+                )
+                num(
+                    "lineSpacing", "float",
+                    stringPref(context, R.string.pref_appearance_linespacing_global_key, "1"), 1.0
+                )
+                num(
+                    "minCommentHeight", "int",
+                    stringPref(context, R.string.pref_accessibility_min_comment_height_key, "0"), 0
+                )
+                num(
+                    "cacheListingMs", "hours_ms",
+                    stringPref(context, R.string.pref_cache_maxage_listing_key, ""), 1L
+                )
+                num(
+                    "cacheImageMs", "hours_ms",
+                    stringPref(context, R.string.pref_cache_maxage_image_key, ""), 720L
+                )
+                num(
+                    "cacheEntryMs", "hours_ms",
+                    stringPref(context, R.string.pref_cache_maxage_entry_key, ""), 720L
+                )
+                num(
+                    "thumbRatio", "ratio64",
+                    stringPref(context, R.string.pref_images_thumbnail_size_key, "64"), 0
+                )
+                num(
+                    "inlineMaxHeight", "max_height",
+                    stringPref(context, R.string.pref_images_inline_comment_media_max_height_key, ""),
+                    0,
+                    stringPref(
+                        context,
+                        R.string.pref_images_inline_comment_media_max_height_custom_key, "240"
+                    )
+                )
+                num(
+                    "keywordFilter", "split",
+                    stringPref(context, R.string.pref_behaviour_keyword_filter_key, ""), 0
+                )
+                num(
+                    "domainFilter", "split",
+                    stringPref(context, R.string.pref_behaviour_domain_filter_key, ""), 0
+                )
+                num(
+                    "reactionDomains", "split",
+                    stringPref(
+                        context, R.string.pref_behaviour_reaction_gif_domains_key,
+                        "giphy.com, gph.is, tenor.com"
+                    ), 0
+                )
+                val out = RustCore.call(
+                    "prefs.snapshot",
+                    JSONObject()
+                        .put(
+                            "fonts",
+                            JSONObject().put("global", globalRaw).put("values", fontVals)
+                        )
+                        .put("nums", nums)
+                )
+                snapshotFonts = out.optJSONArray("fonts")
+                snapshotValues = out.optJSONObject("values")
+            }
+        }
+    }
+
+    private fun snapshotLong(id: String): Long? =
+        snapshotValues?.takeIf { it.has(id) }?.optLong(id)
+
+    private fun snapshotDouble(id: String): Double? =
+        snapshotValues?.takeIf { it.has(id) }?.optDouble(id)
+
+    private fun snapshotList(id: String): List<String>? {
+        val arr = snapshotValues?.takeIf { it.has(id) }?.optJSONArray(id) ?: return null
+        return List(arr.length()) { arr.optString(it) }
+    }
+
     // --- appearance: font scales (Settings -> Fonts, original keys) ---
 
     /** Global font scale (default 1). */
     fun fontScaleGlobal(context: Context): Float {
+        ensureSnapshot(context)
+        snapshotFonts?.let { return it.optDouble(0, 1.0).toFloat() }
         val raw = prefs.getString(
             context.getString(R.string.pref_appearance_fontscale_global_key), null
         )
@@ -55,6 +197,11 @@ object Prefs {
 
     /** Per-category scale; "-1" (use global) and invalid values fall back. */
     fun fontScaleFor(context: Context, keyRes: Int): Float {
+        ensureSnapshot(context)
+        val index = fontCategoryKeys.indexOf(keyRes)
+        if (index >= 0) {
+            snapshotFonts?.let { return it.optDouble(index + 1, 1.0).toFloat() }
+        }
         val raw = prefs.getString(context.getString(keyRes), null)
         val globalRaw = prefs.getString(
             context.getString(R.string.pref_appearance_fontscale_global_key), null
@@ -63,16 +210,22 @@ object Prefs {
     }
 
     /** Snapshot of every category scale, for change detection on resume. */
-    fun allFontScales(context: Context): List<Float> = listOf(
-        fontScaleGlobal(context),
-        fontScaleFor(context, R.string.pref_appearance_fontscale_posts_key),
-        fontScaleFor(context, R.string.pref_appearance_fontscale_post_subtitles_key),
-        fontScaleFor(context, R.string.pref_appearance_fontscale_post_header_titles_key),
-        fontScaleFor(context, R.string.pref_appearance_fontscale_post_header_subtitles_key),
-        fontScaleFor(context, R.string.pref_appearance_fontscale_comment_headers_key),
-        fontScaleFor(context, R.string.pref_appearance_fontscale_bodytext_key),
-        fontScaleFor(context, R.string.pref_appearance_fontscale_linkbuttons_key)
-    )
+    fun allFontScales(context: Context): List<Float> {
+        ensureSnapshot(context)
+        snapshotFonts?.let { fonts ->
+            return List(8) { fonts.optDouble(it, 1.0).toFloat() }
+        }
+        return listOf(
+            fontScaleGlobal(context),
+            fontScaleFor(context, R.string.pref_appearance_fontscale_posts_key),
+            fontScaleFor(context, R.string.pref_appearance_fontscale_post_subtitles_key),
+            fontScaleFor(context, R.string.pref_appearance_fontscale_post_header_titles_key),
+            fontScaleFor(context, R.string.pref_appearance_fontscale_post_header_subtitles_key),
+            fontScaleFor(context, R.string.pref_appearance_fontscale_comment_headers_key),
+            fontScaleFor(context, R.string.pref_appearance_fontscale_bodytext_key),
+            fontScaleFor(context, R.string.pref_appearance_fontscale_linkbuttons_key)
+        )
+    }
 
     val deviceId: String
         get() = prefs.getString(KEY_DEVICE_ID, null) ?: "DO_NOT_TRACK_THIS_DEVICE"
@@ -259,8 +412,11 @@ object Prefs {
     fun hideFewComments(context: Context): Boolean =
         boolPref(context, R.string.pref_behaviour_hide_few_comments_key, false)
 
-    fun commentMinScore(context: Context): Int =
-        stringPref(context, R.string.pref_behaviour_comment_min_key, "-4").trim().toIntOrNull() ?: -4
+    fun commentMinScore(context: Context): Int {
+        ensureSnapshot(context)
+        snapshotLong("commentMinScore")?.let { return it.toInt() }
+        return stringPref(context, R.string.pref_behaviour_comment_min_key, "-4").trim().toIntOrNull() ?: -4
+    }
 
     fun collapseBotComments(context: Context): Boolean =
         boolPref(context, R.string.pref_behaviour_collapse_bot_comments_key, false)
@@ -272,23 +428,32 @@ object Prefs {
         boolPref(context, R.string.pref_behaviour_collapse_reaction_gifs_key, false)
 
     fun reactionGifDomains(context: Context): List<String> {
-        val raw = stringPref(
-            context, R.string.pref_behaviour_reaction_gif_domains_key,
-            "giphy.com, gph.is, tenor.com"
-        )
-        return raw.split(Regex("[,\\s]+")).map { it.trim().lowercase() }.filter { it.isNotEmpty() }
-            .ifEmpty { listOf("giphy.com", "gph.is", "tenor.com") }
+        ensureSnapshot(context)
+        val parsed = snapshotList("reactionDomains") ?: run {
+            val raw = stringPref(
+                context, R.string.pref_behaviour_reaction_gif_domains_key,
+                "giphy.com, gph.is, tenor.com"
+            )
+            raw.split(Regex("[,\\s]+")).map { it.trim().lowercase() }.filter { it.isNotEmpty() }
+        }
+        return parsed.ifEmpty { listOf("giphy.com", "gph.is", "tenor.com") }
     }
 
     private fun filterTerms(context: Context, res: Int): List<String> =
         stringPref(context, res, "").split(Regex("[,\\s]+"))
             .map { it.trim().lowercase() }.filter { it.isNotEmpty() }
 
-    fun keywordFilterTerms(context: Context): List<String> =
-        filterTerms(context, R.string.pref_behaviour_keyword_filter_key)
+    fun keywordFilterTerms(context: Context): List<String> {
+        ensureSnapshot(context)
+        return snapshotList("keywordFilter")
+            ?: filterTerms(context, R.string.pref_behaviour_keyword_filter_key)
+    }
 
-    fun domainFilterTerms(context: Context): List<String> =
-        filterTerms(context, R.string.pref_behaviour_domain_filter_key)
+    fun domainFilterTerms(context: Context): List<String> {
+        ensureSnapshot(context)
+        return snapshotList("domainFilter")
+            ?: filterTerms(context, R.string.pref_behaviour_domain_filter_key)
+    }
 
     fun sharingDomain(context: Context): String =
         stringPref(context, R.string.pref_behaviour_sharing_domain_key, "standard_reddit")
@@ -322,9 +487,12 @@ object Prefs {
     fun indentLinesColorful(context: Context): Boolean =
         boolPref(context, R.string.pref_appearance_indentlines_colorful_key, true)
 
-    fun lineSpacing(context: Context): Float =
-        stringPref(context, R.string.pref_appearance_linespacing_global_key, "1")
+    fun lineSpacing(context: Context): Float {
+        ensureSnapshot(context)
+        snapshotDouble("lineSpacing")?.let { return it.toFloat() }
+        return stringPref(context, R.string.pref_appearance_linespacing_global_key, "1")
             .trim().toFloatOrNull() ?: 1f
+    }
 
     fun linkTextClickable(context: Context): Boolean =
         boolPref(context, R.string.pref_appearance_link_text_clickable_key, true)
@@ -357,17 +525,26 @@ object Prefs {
     fun commentHeaderItems(context: Context): List<String>? =
         stringSetPref(context, R.string.pref_appearance_comment_header_items_key)?.toList()
 
-    fun cacheMaxAgeListingMs(context: Context): Long =
-        (stringPref(context, R.string.pref_cache_maxage_listing_key, "").trim().toLongOrNull()
+    fun cacheMaxAgeListingMs(context: Context): Long {
+        ensureSnapshot(context)
+        snapshotLong("cacheListingMs")?.let { return it }
+        return (stringPref(context, R.string.pref_cache_maxage_listing_key, "").trim().toLongOrNull()
             ?: 1L) * 3_600_000L
+    }
 
-    fun cacheMaxAgeImageMs(context: Context): Long =
-        (stringPref(context, R.string.pref_cache_maxage_image_key, "").trim().toLongOrNull()
+    fun cacheMaxAgeImageMs(context: Context): Long {
+        ensureSnapshot(context)
+        snapshotLong("cacheImageMs")?.let { return it }
+        return (stringPref(context, R.string.pref_cache_maxage_image_key, "").trim().toLongOrNull()
             ?: 720L) * 3_600_000L
+    }
 
-    fun cacheMaxAgeEntryMs(context: Context): Long =
-        (stringPref(context, R.string.pref_cache_maxage_entry_key, "").trim().toLongOrNull()
+    fun cacheMaxAgeEntryMs(context: Context): Long {
+        ensureSnapshot(context)
+        snapshotLong("cacheEntryMs")?.let { return it }
+        return (stringPref(context, R.string.pref_cache_maxage_entry_key, "").trim().toLongOrNull()
             ?: 720L) * 3_600_000L
+    }
 
     /** always | wifionly | never (original default: wifionly). */
     fun precacheImagesMode(context: Context): String =
@@ -375,6 +552,8 @@ object Prefs {
 
     /** Thumbnail load-size multiplier from the stored dp value (64 = 1x). */
     fun thumbnailSizeRatio(context: Context): Float {
+        ensureSnapshot(context)
+        snapshotDouble("thumbRatio")?.let { return it.toFloat() }
         val dp = stringPref(context, R.string.pref_images_thumbnail_size_key, "64")
             .trim().toFloatOrNull() ?: 64f
         return (dp / 64f).coerceIn(0.25f, 4f)
@@ -388,6 +567,8 @@ object Prefs {
         stringPref(context, R.string.pref_images_inline_comment_media_key, "always")
 
     fun inlineMediaMaxHeightDp(context: Context): Int {
+        ensureSnapshot(context)
+        snapshotLong("inlineMaxHeight")?.let { return it.toInt() }
         val raw = stringPref(
             context, R.string.pref_images_inline_comment_media_max_height_key, ""
         ).trim().lowercase()
@@ -418,9 +599,12 @@ object Prefs {
     fun aspectRatioIndicator(context: Context): Boolean =
         boolPref(context, R.string.pref_appearance_show_aspect_ratio_indicator_key, false)
 
-    fun minCommentHeightDp(context: Context): Int =
-        stringPref(context, R.string.pref_accessibility_min_comment_height_key, "0")
+    fun minCommentHeightDp(context: Context): Int {
+        ensureSnapshot(context)
+        snapshotLong("minCommentHeight")?.let { return it.toInt() }
+        return stringPref(context, R.string.pref_accessibility_min_comment_height_key, "0")
             .trim().toIntOrNull() ?: 0
+    }
 
     fun isWifi(context: Context): Boolean {
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE)
@@ -457,6 +641,17 @@ object Prefs {
         val next = blockedSubreddits().toMutableSet()
         if (blocked) next.add(subreddit) else next.remove(subreddit)
         prefs.edit().putString(KEY_BLOCKED_SUBS, serializeIdList(next.toList())).apply()
+    }
+
+    // --- known inbox message ids (NewMessageChecker diff state) ----------
+
+    private const val KEY_KNOWN_MESSAGES = "rr_rust_known_message_ids"
+
+    fun knownMessageIds(): List<String> =
+        parseIdList(prefs.getString(KEY_KNOWN_MESSAGES, "") ?: "", filterEmpty = true)
+
+    fun setKnownMessageIds(ids: List<String>) {
+        prefs.edit().putString(KEY_KNOWN_MESSAGES, serializeIdList(ids)).apply()
     }
 
     fun markPostUnread(id: String) {

@@ -1,9 +1,9 @@
 {
-  "version": "1.63-rust35",
-  "versionCode": 203,
-  "tag": "v1.63-rust35",
-  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.63-rust35/RedReaderRust-v1.63-rust35.apk",
+  "version": "1.63-rust36",
+  "versionCode": 204,
+  "tag": "v1.63-rust36",
+  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.63-rust36/RedReaderRust-v1.63-rust36.apk",
   "sha256": "",
   "size": 0,
-  "releaseNotes": "Post link flair no longer prefixes the title as [flair]; it now renders in the subtitle under the thumbnail, right after the subreddit name (u/author • r/subreddit • flair • age • …), built by the Rust core. Infinite-scroll prefetch is hardened: grid visible-count is computed per span (no inflated thresholds), chain-fill waits for the next layout pass instead of racing it, a slim loading bar at the bottom edge shows while the next page loads (no more blank stops), and each fetched page is logged to the crash log for diagnosis."
+  "releaseNotes": "Moves more decision logic into the Rust core in one combined release. Comment thread visibility (collapsed/blocked subtrees, bot/sticky/reaction-GIF/low-score auto-collapse) is now computed by a single Rust call instead of Kotlin rebuild loops. Font scales and numeric/list preferences are fetched in one batched prefs.snapshot call (invalidated automatically on any preference change) instead of one JNI call per getter per refresh. Cache pruning for both the HTTP and image caches is decided in Rust in a single batched call. The hourly inbox checker now diffs unread message ids in Rust and only notifies for genuinely new messages instead of re-notifying the same unread set every hour. Behaviour of all touched areas is preserved; Rust unit tests characterise the moved logic."
 }
