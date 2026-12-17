@@ -96,8 +96,8 @@ configure<ApplicationExtension> {
         targetSdk {
             version = release(36)
         }
-        versionCode = 191
-        versionName = "1.63-rust23"
+        versionCode = 192
+        versionName = "1.63-rust24"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -124,7 +124,7 @@ configure<ApplicationExtension> {
         release {
             signingConfig = signingConfigs.getByName("testkey")
             isMinifyEnabled = true
-            isShrinkResources = false
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

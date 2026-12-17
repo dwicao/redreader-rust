@@ -1,9 +1,9 @@
 {
-  "version": "1.63-rust23",
-  "versionCode": 191,
-  "tag": "v1.63-rust23",
-  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.63-rust23/RedReaderRust-v1.63-rust23.apk",
+  "version": "1.63-rust24",
+  "versionCode": 192,
+  "tag": "v1.63-rust24",
+  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.63-rust24/RedReaderRust-v1.63-rust24.apk",
   "sha256": "",
   "size": 0,
-  "releaseNotes": "Performance audit phase 3 (image + markdown pipelines): image downloads stream straight to the disk-cache file (temp + rename, no whole-file ByteArray, decode from file); simultaneous requests for the same URL/size coalesce into one download+decode; the memory cache is keyed by decode-size bucket so grid and list rows never reuse each other's bitmaps; markdown_to_text in the Rust core converts directly to plain text (no intermediate HTML string) with the previous semantics locked by tests; comment bodies render from a bounded per-comment HTML cache instead of a JNI markdown conversion per bind."
+  "releaseNotes": "Performance audit phase 4 (binary size): Rust release profile now uses fat LTO and strips symbols from libredreader_core.so (was thin LTO, unstripped ~1.25MB), and the Android release enables shrinkResources alongside the existing minify step. CI reports APK/.so sizes every build. NOTE: please confirm on-device that all icons, menus and themes still render (shrinkResources drops resources it believes are unused)."
 }
