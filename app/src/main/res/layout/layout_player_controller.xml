@@ -29,7 +29,9 @@
         android:textColor="#FFFFFF"
         android:textSize="12sp" />
 
-    <SeekBar
+    <!-- Must be a TimeBar (DefaultTimeBar): PlayerControlView casts
+         @id/exo_progress to TimeBar — a plain SeekBar crashes playback. -->
+    <androidx.media3.ui.DefaultTimeBar
         android:id="@+id/exo_progress"
         android:layout_width="0dp"
         android:layout_height="wrap_content"

@@ -27,6 +27,7 @@ import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import org.quantumbadger.redreader.BaseActivity
+import org.quantumbadger.redreader.CrashLog
 import org.quantumbadger.redreader.ImageLoader
 import org.quantumbadger.redreader.LinkHandler
 import org.quantumbadger.redreader.R
@@ -204,6 +205,7 @@ class ImageViewActivity : BaseActivity() {
             append("Media error codes: 1=aborted 2=network 3=decode 4=source-not-supported")
         }
         android.util.Log.e("ImageViewActivity", "Video media failed\n$detail")
+        org.quantumbadger.redreader.CrashLog.log("ImageViewActivity", detail)
         androidx.appcompat.app.AlertDialog.Builder(this@ImageViewActivity)
             .setTitle("Video failed to play")
             .setMessage(detail)
@@ -263,6 +265,7 @@ class ImageViewActivity : BaseActivity() {
                         append("Failing request: ").append(request.url.toString())
                     }
                     android.util.Log.e("ImageViewActivity", "Video load failed\n$detail")
+                    CrashLog.log("ImageViewActivity", detail)
                     androidx.appcompat.app.AlertDialog.Builder(this@ImageViewActivity)
                         .setTitle("Video failed to load")
                         .setMessage(detail)
@@ -384,6 +387,7 @@ class ImageViewActivity : BaseActivity() {
             }
         }
         android.util.Log.e("ImageViewActivity", "DASH playback failed\n$detail")
+        org.quantumbadger.redreader.CrashLog.log("ImageViewActivity", detail)
         androidx.appcompat.app.AlertDialog.Builder(this@ImageViewActivity)
             .setTitle("Video failed to play")
             .setMessage(detail)
@@ -395,26 +399,40 @@ class ImageViewActivity : BaseActivity() {
     }
 
     private fun showDashVideo(dashUrl: String) {
-        stopWebView()
-        imageView.visibility = View.GONE
-        playerView.visibility = View.VISIBLE
-        val player = exoPlayer ?: ExoPlayer.Builder(this).build().also { created ->
-            exoPlayer = created
-            created.addListener(playerListener)
-            playerView.player = created
+        try {
+            stopWebView()
+            imageView.visibility = View.GONE
+            playerView.visibility = View.VISIBLE
+            val player = exoPlayer ?: ExoPlayer.Builder(this).build().also { created ->
+                exoPlayer = created
+                created.addListener(playerListener)
+                playerView.player = created
+            }
+            player.repeatMode = Player.REPEAT_MODE_ONE
+            player.setMediaItem(
+                MediaItem.Builder()
+                    .setUri(dashUrl)
+                    .setMimeType(MimeTypes.APPLICATION_MPD)
+                    .build()
+            )
+            player.volume = 1f
+            player.playWhenReady = true
+            player.prepare()
+            progress.visibility = View.VISIBLE
+            updateMuteButton()
+        } catch (e: Exception) {
+            // Player init must never crash the app: verbose dialog + file log.
+            progress.visibility = View.GONE
+            android.util.Log.e("ImageViewActivity", "showDashVideo failed", e)
+            CrashLog.log("ImageViewActivity", "showDashVideo failed", e)
+            if (!mediaErrorHandled && !isFinishing && !isDestroyed) {
+                mediaErrorHandled = true
+                UiHelpers.showError(
+                    this, "Video failed to play",
+                    errorDetail(e.message ?: "Player init failed", e)
+                )
+            }
         }
-        player.repeatMode = Player.REPEAT_MODE_ONE
-        player.setMediaItem(
-            MediaItem.Builder()
-                .setUri(dashUrl)
-                .setMimeType(MimeTypes.APPLICATION_MPD)
-                .build()
-        )
-        player.volume = 1f
-        player.playWhenReady = true
-        player.prepare()
-        progress.visibility = View.VISIBLE
-        updateMuteButton()
     }
 
     /** Stop native playback (page change, pause of the viewer, destroy). */

@@ -1,9 +1,9 @@
 {
-  "version": "1.63-rust8",
-  "versionCode": 176,
-  "tag": "v1.63-rust8",
-  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.63-rust8/RedReaderRust-v1.63-rust8.apk",
+  "version": "1.63-rust9",
+  "versionCode": 177,
+  "tag": "v1.63-rust9",
+  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.63-rust9/RedReaderRust-v1.63-rust9.apk",
   "sha256": "",
   "size": 0,
-  "releaseNotes": "Reddit videos now play with sound via native ExoPlayer DASH playback (controller gains a mute toggle). Grid view is stable: thumbnails are pre-sized from known aspect ratios so posts no longer swap columns or leave blank holes while scrolling."
+  "releaseNotes": "Fixes the video playback crash (player progress bar must be a DefaultTimeBar). Unexpected crashes and playback errors are now also written with full stacktraces to Download/redreader-rust/ (crash-*.log and a daily rolling log) for easier debugging."
 }

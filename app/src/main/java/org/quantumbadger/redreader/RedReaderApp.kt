@@ -8,6 +8,8 @@ class RedReaderApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // Crash reports + logs go to Download/redreader-rust/ (see CrashLog).
+        CrashLog.install(this)
         Prefs.init(this)
         Prefs.markPostsAsReadCached = Prefs.markPostsAsRead(this)
         loadBundledClientId()
