@@ -1,5 +1,6 @@
 package org.quantumbadger.redreader
 
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.ClipData
@@ -26,6 +27,7 @@ import android.text.style.ImageSpan
 import android.text.method.LinkMovementMethod
 import android.text.style.URLSpan
 import android.view.View
+import android.view.animation.DecelerateInterpolator
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
@@ -34,6 +36,7 @@ import androidx.appcompat.widget.Toolbar
 import androidx.core.content.FileProvider
 import androidx.core.graphics.drawable.DrawableCompat
 import androidx.lifecycle.lifecycleScope
+import androidx.recyclerview.widget.RecyclerView
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -65,6 +68,90 @@ object UiHelpers {
         val w = (iw * scale).toInt().coerceIn(1, maxW)
         val h = (ih * scale).toInt().coerceIn(1, maxH)
         return Pair(w, h)
+    }
+
+    /** Resolves a theme color attribute (framework or RR custom attrs). */
+    fun resolveThemeColor(context: Context, attrResId: Int): Int {
+        val typed = context.obtainStyledAttributes(intArrayOf(attrResId))
+        val color = typed.getColor(0, Color.BLACK)
+        typed.recycle()
+        return color
+    }
+
+    /**
+     * Data-index of the next/previous depth-0 ("main") comment relative to
+     * [from] in [depths] (depth per visible row, -1 for non-comment rows).
+     * Null when there is none in that direction.
+     */
+    fun adjacentMainComment(depths: List<Int>, from: Int, forward: Boolean): Int? {
+        if (forward) {
+            for (i in (from + 1) until depths.size) {
+                if (depths[i] == 0) return i
+            }
+        } else {
+            for (i in (from - 1) downTo 0) {
+                if (depths[i] == 0) return i
+            }
+        }
+        return null
+    }
+
+    /**
+     * Collapses [toolbar] (animating its layout height to 0) after a
+     * sustained downward scroll of [list], and restores it on sustained
+     * upward scroll or when the list reaches the top. Used instead of
+     * CoordinatorLayout scroll flags because the listing layout is a
+     * plain LinearLayout shared by all listing screens.
+     */
+    fun attachToolbarHideOnScroll(toolbar: Toolbar, list: RecyclerView) {
+        val density = toolbar.resources.displayMetrics.density
+        val fullHeight = toolbar.layoutParams?.height?.takeIf { it > 0 }
+            ?: (48 * density).toInt().coerceAtLeast(1)
+        val threshold = (48 * density).toInt().coerceAtLeast(1)
+        var hidden = false
+        var accumulator = 0
+        var animator: ValueAnimator? = null
+
+        fun animateTo(target: Int) {
+            animator?.cancel()
+            val start = toolbar.layoutParams?.height ?: fullHeight
+            if (start == target) return
+            animator = ValueAnimator.ofInt(start, target).apply {
+                duration = 200
+                interpolator = DecelerateInterpolator()
+                addUpdateListener { anim ->
+                    toolbar.layoutParams?.let { lp ->
+                        lp.height = anim.animatedValue as Int
+                        toolbar.layoutParams = lp
+                    }
+                }
+                start()
+            }
+        }
+        fun setHidden(h: Boolean) {
+            if (hidden == h) return
+            hidden = h
+            animateTo(if (h) 0 else fullHeight)
+        }
+
+        list.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
+                if (dy == 0) return
+                accumulator += dy
+                if (!rv.canScrollVertically(-1)) {
+                    accumulator = 0
+                    setHidden(false)
+                    return
+                }
+                if (accumulator > threshold) {
+                    setHidden(true)
+                    accumulator = 0
+                } else if (accumulator < -threshold) {
+                    setHidden(false)
+                    accumulator = 0
+                }
+            }
+        })
     }
 
     fun toast(context: Context, message: String) {

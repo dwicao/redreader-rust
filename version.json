@@ -1,9 +1,9 @@
 {
-  "version": "1.63-rust13",
-  "versionCode": 181,
-  "tag": "v1.63-rust13",
-  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.63-rust13/RedReaderRust-v1.63-rust13.apk",
+  "version": "1.63-rust14",
+  "versionCode": 182,
+  "tag": "v1.63-rust14",
+  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.63-rust14/RedReaderRust-v1.63-rust14.apk",
   "sha256": "",
   "size": 0,
-  "releaseNotes": "Inline comment images are now height-capped (240dp, aspect preserved) instead of stretching to full screen; decoding is downscaled to fit. Tapping an inline image reliably opens the in-app viewer with pinch-zoom, including linked images."
+  "releaseNotes": "Grid posts: title/subtitle inset from the edge (thumbnails stay full-bleed). Post meta row ellipsizes vote/comment counts so the 3-dot menu always fits. Top bar hides on scroll down and returns on scroll up. Contrast audit: Load more comments and other hardcoded grays now use theme colors readable in light mode. Comments screen gets a bottom-right FAB to jump between top-level comments (tap = next, long-press = previous)."
 }

@@ -1,5 +1,6 @@
 package org.quantumbadger.redreader.adapters
 
+import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorFilter
@@ -96,6 +97,10 @@ class CommentAdapter(private val callbacks: Callbacks) :
         val dataIndex = position - if (headerPost != null) 1 else 0
         return visibleRows.getOrNull(dataIndex)
     }
+
+    /** Depth per visible row (-1 for More rows); drives main-comment jumps. */
+    fun visibleDepths(): List<Int> =
+        visibleRows.map { if (it is RustComment) it.depth else -1 }
 
     override fun getItemViewType(position: Int): Int {
         if (position == 0 && headerPost != null) return TYPE_HEADER
@@ -258,8 +263,14 @@ class CommentAdapter(private val callbacks: Callbacks) :
             if (comment.collapsed) append(" • collapsed")
         }
         holder.header.text = headerText
+        val night = (context.resources.configuration.uiMode and
+            Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
         holder.header.setTextColor(
-            if (comment.newMsg) Color.parseColor("#99DD99") else holder.header.currentTextColor
+            if (comment.newMsg) {
+                Color.parseColor(if (night) "#99DD99" else "#2E7D32")
+            } else {
+                holder.header.currentTextColor
+            }
         )
 
         if (comment.collapsed) {
@@ -268,10 +279,14 @@ class CommentAdapter(private val callbacks: Callbacks) :
                 comment.body.isEmpty() -> "[deleted]"
                 else -> "[collapsed]"
             }
-            holder.body.setTextColor(Color.GRAY)
+            holder.body.setTextColor(
+                UiHelpers.resolveThemeColor(context, android.R.attr.textColorSecondary)
+            )
         } else if (comment.collapsedReason == "BLOCKED_AUTHOR") {
             holder.body.text = "[comment from blocked author]"
-            holder.body.setTextColor(Color.GRAY)
+            holder.body.setTextColor(
+                UiHelpers.resolveThemeColor(context, android.R.attr.textColorSecondary)
+            )
         } else {
             UiHelpers.setBodyText(context, holder.body, comment.body)
             val typed = context.obtainStyledAttributes(intArrayOf(android.R.attr.textColorPrimary))
@@ -303,9 +318,12 @@ class CommentAdapter(private val callbacks: Callbacks) :
         )
         applyIndent(holder.indent, more.depth, context)
         holder.header.text = "Load more comments"
-        holder.header.setTextColor(Color.parseColor("#99CCFF"))
+        // Theme accent: readable on both light and dark backgrounds
+        // (the previous hardcoded light blue vanished on white).
+        val accent = UiHelpers.resolveThemeColor(context, androidx.appcompat.R.attr.colorAccent)
+        holder.header.setTextColor(accent)
         holder.body.text = "(${more.count} more)"
-        holder.body.setTextColor(Color.parseColor("#99CCFF"))
+        holder.body.setTextColor(accent)
         holder.root.setOnClickListener { callbacks.onMoreClick(more, position) }
     }
 

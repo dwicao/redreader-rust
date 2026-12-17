@@ -107,6 +107,9 @@
             android:id="@+id/score_text"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:maxWidth="64dp"
             android:textColor="?android:attr/textColorPrimary"
             android:textSize="14sp" />
 
@@ -125,6 +128,9 @@
             android:layout_height="wrap_content"
             android:layout_marginStart="12dp"
             android:background="?attr/selectableItemBackgroundBorderless"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:maxWidth="88dp"
             android:padding="8dp"
             android:textColor="?android:attr/textColorSecondary"
             android:textSize="13sp" />

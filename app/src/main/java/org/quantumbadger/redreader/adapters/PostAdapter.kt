@@ -90,20 +90,29 @@ class PostAdapter(
         holder.scoreText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f * linkScale)
         holder.commentsText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f * linkScale)
 
-        // Grid (compact) rows: zero horizontal gap — no side padding,
-        // tight vertical padding; a thin divider under every card stays
-        // as the row separator for visibility. List rows keep airy padding.
+        // Grid (compact) rows: zero horizontal gap — no root side padding
+        // (thumbnails stay full-bleed), tight vertical padding; a thin
+        // divider under every card stays as the row separator. Text views
+        // get their own small inset so title/subtitle don't hug the edge.
+        // List rows keep airy padding.
         val density = context.resources.displayMetrics.density
         if (compact) {
             holder.root.setPaddingRelative(
                 0, (4 * density).toInt(), 0, (4 * density).toInt()
             )
+            val textPad = (8 * density).toInt()
+            for (tv in listOf(holder.title, holder.selftext, holder.subtitle)) {
+                tv.setPaddingRelative(textPad, tv.paddingTop, textPad, tv.paddingBottom)
+            }
             holder.divider.visibility = View.VISIBLE
         } else {
             holder.root.setPaddingRelative(
                 (12 * density).toInt(), (10 * density).toInt(),
                 (12 * density).toInt(), (10 * density).toInt()
             )
+            for (tv in listOf(holder.title, holder.selftext, holder.subtitle)) {
+                tv.setPaddingRelative(0, tv.paddingTop, 0, tv.paddingBottom)
+            }
             holder.divider.visibility = View.VISIBLE
         }
 
@@ -114,7 +123,7 @@ class PostAdapter(
         }
         holder.title.text = titleText
         if (post.isRead) {
-            holder.title.setTextColor(Color.GRAY)
+            holder.title.setTextColor(UiHelpers.resolveThemeColor(context, R.attr.rrSubTextCol))
         } else {
             val typed = context.obtainStyledAttributes(
                 intArrayOf(android.R.attr.textColorPrimary)

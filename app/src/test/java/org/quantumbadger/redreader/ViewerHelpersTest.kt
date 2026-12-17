@@ -188,6 +188,36 @@ class ViewerHelpersTest {
     }
 
     @Test
+    fun adjacentMainCommentForwardSkipsNested() {
+        // Depths of visible rows; -1 = More row. Main comments at 0, 4, 7.
+        val depths = listOf(0, 1, 2, 1, 0, 1, -1, 0)
+        assertEquals(4, UiHelpers.adjacentMainComment(depths, 0, forward = true))
+        assertEquals(7, UiHelpers.adjacentMainComment(depths, 4, forward = true))
+        assertEquals(4, UiHelpers.adjacentMainComment(depths, 2, forward = true))
+        assertEquals(0, UiHelpers.adjacentMainComment(depths, -1, forward = true))
+        assertEquals(null, UiHelpers.adjacentMainComment(depths, 7, forward = true))
+    }
+
+    @Test
+    fun adjacentMainCommentBackwardSkipsNested() {
+        val depths = listOf(0, 1, 2, 1, 0, 1, -1, 0)
+        assertEquals(4, UiHelpers.adjacentMainComment(depths, 7, forward = false))
+        assertEquals(0, UiHelpers.adjacentMainComment(depths, 4, forward = false))
+        assertEquals(0, UiHelpers.adjacentMainComment(depths, 2, forward = false))
+        assertEquals(null, UiHelpers.adjacentMainComment(depths, 0, forward = false))
+    }
+
+    @Test
+    fun adjacentMainCommentEmptyDepths() {
+        assertEquals(null, UiHelpers.adjacentMainComment(emptyList(), -1, forward = true))
+        assertEquals(null, UiHelpers.adjacentMainComment(emptyList(), 0, forward = false))
+        assertEquals(
+            null,
+            UiHelpers.adjacentMainComment(listOf(1, 2, -1), 0, forward = true)
+        )
+    }
+
+    @Test
     fun inlineImageSizeRejectsNonPositiveDimensions() {
         assertEquals(null, UiHelpers.inlineImageSize(0, 100, 1000, 1000))
         assertEquals(null, UiHelpers.inlineImageSize(100, -5, 1000, 1000))

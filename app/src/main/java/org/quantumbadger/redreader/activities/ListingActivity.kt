@@ -134,6 +134,7 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
                 maybeLoadNextPage(recyclerView)
             }
         })
+        UiHelpers.attachToolbarHideOnScroll(toolbar, list)
 
         swipe.setOnRefreshListener { loadInitial(fresh = true) }
         loadInitial(fresh = false)

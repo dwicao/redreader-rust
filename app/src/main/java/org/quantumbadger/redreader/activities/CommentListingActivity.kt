@@ -10,6 +10,7 @@ import android.widget.PopupMenu
 import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.appcompat.widget.Toolbar
+import com.google.android.material.floatingactionbutton.FloatingActionButton
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
@@ -72,11 +73,43 @@ open class CommentListingActivity : BaseActivity(), CommentAdapter.Callbacks {
 
         list.layoutManager = LinearLayoutManager(this)
         list.adapter = adapter
+        UiHelpers.attachToolbarHideOnScroll(toolbar, list)
+
+        val fab: FloatingActionButton = findViewById(R.id.main_comment_fab)
+        fab.visibility = View.VISIBLE
+        fab.setOnClickListener { jumpToMainComment(forward = true) }
+        fab.setOnLongClickListener {
+            jumpToMainComment(forward = false)
+            true
+        }
         if (headerPost != null) {
             adapter.setRows(emptyList(), headerPost)
         }
         swipe.setOnRefreshListener { load(fresh = true) }
         load(fresh = false)
+    }
+
+    /** FAB tap/long-press: jump between depth-0 (main) comments. */
+    private fun jumpToMainComment(forward: Boolean) {
+        val lm = list.layoutManager as? LinearLayoutManager ?: return
+        val headerOffset = if (adapter.headerPost != null) 1 else 0
+        val firstVisible = lm.findFirstVisibleItemPosition()
+        val fromData = if (firstVisible == RecyclerView.NO_POSITION) {
+            -1
+        } else {
+            (firstVisible - headerOffset).coerceAtLeast(-1)
+        }
+        val targetData = UiHelpers.adjacentMainComment(
+            adapter.visibleDepths(), fromData, forward
+        )
+        if (targetData == null) {
+            UiHelpers.toast(
+                this,
+                if (forward) "No more main comments below" else "No more main comments above"
+            )
+            return
+        }
+        lm.scrollToPositionWithOffset(targetData + headerOffset, 0)
     }
 
     private fun load(fresh: Boolean) {
