@@ -10,6 +10,7 @@ import android.util.TypedValue
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.DrawableCompat
 import androidx.recyclerview.widget.RecyclerView
+import org.json.JSONArray
 import org.json.JSONObject
 import org.quantumbadger.redreader.ImageLoader
 import org.quantumbadger.redreader.Prefs
@@ -181,21 +182,25 @@ class PostAdapter(
             holder.thumb.tag = null
         }
 
-        // Subtitle: author • subreddit • age • domain • flags
-        holder.subtitle.text = buildString {
-            append("u/").append(post.author)
-            append(" • r/").append(post.subreddit)
-            append(" • ").append(UiHelpers.timeAgoShort(post.createdUtc))
-            if (post.domain.isNotEmpty() && !post.isSelf) append(" • ").append(post.domain)
-            if (post.stickied) append(" • stickied")
-            if (post.over18) append(" • NSFW")
-            if (post.spoiler) append(" • spoiler")
-            if (post.archived) append(" • archived")
-            if (post.saved) append(" • saved")
-            if (post.hidden) append(" • hidden")
-            if (post.distinguished.isNotEmpty()) append(" • ").append(post.distinguished)
-            if (post.authorFlairText.isNotEmpty()) append(" • ").append(post.authorFlairText)
-        }
+        // Subtitle: author • subreddit • age • domain • flags (Rust-built)
+        holder.subtitle.text = RustCore.callString(
+            "format.post_subtitle",
+            JSONObject()
+                .put("author", post.author)
+                .put("subreddit", post.subreddit)
+                .put("timeAgo", UiHelpers.timeAgoShort(post.createdUtc))
+                .put("domain", post.domain)
+                .put("isSelf", post.isSelf)
+                .put("stickied", post.stickied)
+                .put("over18", post.over18)
+                .put("spoiler", post.spoiler)
+                .put("archived", post.archived)
+                .put("saved", post.saved)
+                .put("hidden", post.hidden)
+                .put("distinguished", post.distinguished)
+                .put("authorFlairText", post.authorFlairText),
+            "text"
+        )
         holder.subtitle.setOnClickListener { callbacks.onAuthorClick(post.author) }
 
         // Vote state colours (up = orangered, down = periwinkle)
@@ -251,18 +256,26 @@ class PostAdapter(
      * the thumb can be pre-sized to its natural aspect.
      */
     private fun bestThumbSource(post: RustPost, targetWidthPx: Int): ThumbSource {
-        if (post.isGallery) {
-            val item = post.galleryItems.firstOrNull()
-            return ThumbSource(item?.url ?: "", item?.width ?: 0, item?.height ?: 0)
+        val details = JSONArray()
+        for (d in post.previewResolutionDetails) {
+            details.put(
+                JSONObject().put("url", d.url).put("width", d.width).put("height", d.height)
+            )
         }
-        val details = post.previewResolutionDetails
-        if (details.isNotEmpty()) {
-            val chosen = details.firstOrNull { it.width >= targetWidthPx }
-                ?: details.lastOrNull()
-            if (chosen != null) return ThumbSource(chosen.url, chosen.width, chosen.height)
-        }
-        if (post.previewSource.isNotEmpty()) return ThumbSource(post.previewSource, 0, 0)
-        return ThumbSource(post.thumbnail, 0, 0)
+        val first = post.galleryItems.firstOrNull()
+        val r = RustCore.call(
+            "media.best_thumb",
+            JSONObject()
+                .put("isGallery", post.isGallery)
+                .put("galleryUrl", first?.url ?: "")
+                .put("galleryWidth", first?.width ?: 0)
+                .put("galleryHeight", first?.height ?: 0)
+                .put("details", details)
+                .put("previewSource", post.previewSource)
+                .put("thumbnail", post.thumbnail)
+                .put("targetWidth", targetWidthPx)
+        )
+        return ThumbSource(r.optString("url"), r.optInt("width"), r.optInt("height"))
     }
 
     /**
@@ -282,9 +295,13 @@ class PostAdapter(
             val thumbWidth = holder.thumb.width.takeIf { it > 0 }
                 ?: (rootWidth - pad).takeIf { it > 0 }
                 ?: fallbackCardWidth
-            val ratio = (source.height.toFloat() / source.width.toFloat())
-                .coerceIn(0.25f, 4f)
-            lp.height = (thumbWidth * ratio).toInt().coerceAtLeast(1)
+            lp.height = RustCore.call(
+                "media.thumb_height",
+                JSONObject()
+                    .put("thumbWidth", thumbWidth)
+                    .put("srcWidth", source.width)
+                    .put("srcHeight", source.height)
+            ).optInt("height").coerceAtLeast(1)
             holder.thumb.adjustViewBounds = false
         } else {
             lp.height = ViewGroup.LayoutParams.WRAP_CONTENT

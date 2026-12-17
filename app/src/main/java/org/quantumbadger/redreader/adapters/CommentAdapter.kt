@@ -2,6 +2,7 @@ package org.quantumbadger.redreader.adapters
 
 import android.content.res.Configuration
 import android.graphics.Canvas
+import org.json.JSONObject
 import android.graphics.Color
 import android.graphics.ColorFilter
 import android.graphics.Paint
@@ -250,18 +251,21 @@ class CommentAdapter(private val callbacks: Callbacks) :
         )
         applyIndent(holder.indent, comment.depth, context)
 
-        val headerText = buildString {
-            append(comment.author)
-            if (comment.author == postAuthor && postAuthor.isNotEmpty()) append(" (OP)")
-            if (comment.authorFlairText.isNotEmpty()) append(" • ").append(comment.authorFlairText)
-            append(" • ").append(UiHelpers.scoreText(comment.score))
-            append(" • ").append(UiHelpers.timeAgoShort(comment.createdUtc))
-            if (comment.editedUtc > 0) append(" • edited")
-            if (comment.stickied) append(" • sticky")
-            if (comment.distinguished.isNotEmpty()) append(" • ").append(comment.distinguished)
-            if (comment.newMsg) append(" • new")
-            if (comment.collapsed) append(" • collapsed")
-        }
+        val headerText = RustCore.callString(
+            "format.comment_header",
+            JSONObject()
+                .put("author", comment.author)
+                .put("postAuthor", postAuthor)
+                .put("authorFlairText", comment.authorFlairText)
+                .put("scoreText", UiHelpers.scoreText(comment.score))
+                .put("timeAgo", UiHelpers.timeAgoShort(comment.createdUtc))
+                .put("edited", comment.editedUtc > 0)
+                .put("stickied", comment.stickied)
+                .put("distinguished", comment.distinguished)
+                .put("newMsg", comment.newMsg)
+                .put("collapsed", comment.collapsed),
+            "text"
+        )
         holder.header.text = headerText
         val night = (context.resources.configuration.uiMode and
             Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES

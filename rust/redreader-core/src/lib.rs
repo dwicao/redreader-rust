@@ -11,6 +11,7 @@
 #![recursion_limit = "512"]
 
 pub mod api;
+pub mod crashlog;
 pub mod filter;
 pub mod markdown;
 pub mod models;
@@ -111,6 +112,12 @@ pub fn dispatch(method: &str, args: &Value) -> Result<Value, String> {
         "html.to_text" => Ok(json!({"text": markdown::html_to_text(&arg_str(args, "html")?)})),
         "html.unescape" => Ok(json!({"text": util::html_unescape(&arg_str(args, "text")?)})),
         "html.escape" => Ok(json!({"text": util::html_escape(&arg_str(args, "text")?)})),
+        "markdown.document_html" => Ok(json!({
+            "html": markdown::document_html(
+                &arg_str(args, "bodyHtml")?,
+                args.get("dark").and_then(|v| v.as_bool()).unwrap_or(false)
+            )
+        })),
         "markdown.body_html" => {
             // Comment/self bodies travel as `body`: render markdown to HTML,
             // falling back to the pre-rendered *_html field (unescaped) when
@@ -142,6 +149,37 @@ pub fn dispatch(method: &str, args: &Value) -> Result<Value, String> {
             Ok(json!({"text": timefmt::score_format(value)}))
         }
         "format.date" => Ok(json!({"text": timefmt::date_string(arg_f64_default(args, "ts", 0.0))})),
+        "format.post_subtitle" => Ok(json!({
+            "text": timefmt::post_subtitle(
+                &arg_str(args, "author")?,
+                &arg_str(args, "subreddit")?,
+                &arg_str(args, "timeAgo")?,
+                &args.get("domain").and_then(|v| v.as_str()).unwrap_or(""),
+                args.get("isSelf").and_then(|v| v.as_bool()).unwrap_or(false),
+                args.get("stickied").and_then(|v| v.as_bool()).unwrap_or(false),
+                args.get("over18").and_then(|v| v.as_bool()).unwrap_or(false),
+                args.get("spoiler").and_then(|v| v.as_bool()).unwrap_or(false),
+                args.get("archived").and_then(|v| v.as_bool()).unwrap_or(false),
+                args.get("saved").and_then(|v| v.as_bool()).unwrap_or(false),
+                args.get("hidden").and_then(|v| v.as_bool()).unwrap_or(false),
+                &args.get("distinguished").and_then(|v| v.as_str()).unwrap_or(""),
+                &args.get("authorFlairText").and_then(|v| v.as_str()).unwrap_or("")
+            )
+        })),
+        "format.comment_header" => Ok(json!({
+            "text": timefmt::comment_header(
+                &arg_str(args, "author")?,
+                &args.get("postAuthor").and_then(|v| v.as_str()).unwrap_or(""),
+                &args.get("authorFlairText").and_then(|v| v.as_str()).unwrap_or(""),
+                &arg_str(args, "scoreText")?,
+                &arg_str(args, "timeAgo")?,
+                args.get("edited").and_then(|v| v.as_bool()).unwrap_or(false),
+                args.get("stickied").and_then(|v| v.as_bool()).unwrap_or(false),
+                &args.get("distinguished").and_then(|v| v.as_str()).unwrap_or(""),
+                args.get("newMsg").and_then(|v| v.as_bool()).unwrap_or(false),
+                args.get("collapsed").and_then(|v| v.as_bool()).unwrap_or(false)
+            )
+        })),
 
         // --- Filtering ---
         "filter.posts" => {
@@ -414,6 +452,101 @@ pub fn dispatch(method: &str, args: &Value) -> Result<Value, String> {
         "prefs.serialize_custom_subs" => Ok(json!({
             "text": util::serialize_custom_subs(
                 arg_value(args, "entries")?.as_array().cloned().unwrap_or_default().as_slice()
+            )
+        })),
+
+        // --- Phase 3: caches, thumbnails, crash log, toolbar ---
+        "util.sha256_hex" => Ok(json!({"text": util::sha256_hex(&arg_str(args, "text")?)})),
+        "util.cache_fresh" => Ok(json!({
+            "fresh": util::cache_fresh(
+                arg_i64_default(args, "nowMs", 0),
+                arg_i64_default(args, "lastModifiedMs", 0),
+                arg_i64_default(args, "maxAgeMs", 0)
+            )
+        })),
+        "media.sample_size" => Ok(json!({
+            "value": util::sample_size(
+                arg_i64_default(args, "width", 0),
+                arg_i64_default(args, "height", 0),
+                arg_i64_default(args, "maxDimension", 0)
+            )
+        })),
+        "media.cache_extension" => Ok(json!({
+            "text": util::cache_extension(&arg_str(args, "url")?)
+        })),
+        "media.best_thumb" => {
+            let details: Vec<(String, i64, i64)> = args
+                .get("details")
+                .and_then(|v| v.as_array())
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|d| {
+                            Some((
+                                d.get("url")?.as_str()?.to_string(),
+                                d.get("width").and_then(|v| v.as_i64()).unwrap_or(0),
+                                d.get("height").and_then(|v| v.as_i64()).unwrap_or(0),
+                            ))
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            let (url, w, h) = util::best_thumb(
+                args.get("isGallery").and_then(|v| v.as_bool()).unwrap_or(false),
+                &args.get("galleryUrl").and_then(|v| v.as_str()).unwrap_or(""),
+                arg_i64_default(args, "galleryWidth", 0),
+                arg_i64_default(args, "galleryHeight", 0),
+                &details,
+                &args.get("previewSource").and_then(|v| v.as_str()).unwrap_or(""),
+                &args.get("thumbnail").and_then(|v| v.as_str()).unwrap_or(""),
+                arg_i64_default(args, "targetWidth", 0),
+            );
+            Ok(json!({"url": url, "width": w, "height": h}))
+        }
+        "media.thumb_height" => Ok(json!({
+            "height": util::thumb_height(
+                arg_i64_default(args, "thumbWidth", 0),
+                arg_i64_default(args, "srcWidth", 0),
+                arg_i64_default(args, "srcHeight", 0)
+            )
+        })),
+        "ui.toolbar_action" => {
+            let (action, acc, hidden) = util::toolbar_action(
+                arg_i64_default(args, "dy", 0),
+                args.get("canScrollUp").and_then(|v| v.as_bool()).unwrap_or(false),
+                args.get("hidden").and_then(|v| v.as_bool()).unwrap_or(false),
+                arg_i64_default(args, "accumulator", 0),
+                arg_i64_default(args, "threshold", 0),
+            );
+            Ok(json!({"action": action, "accumulator": acc, "hidden": hidden}))
+        }
+        "crashlog.timestamp" => Ok(json!({
+            "text": crashlog::timestamp(
+                arg_i64_default(args, "epochMs", 0),
+                arg_i64_default(args, "offsetSec", 0)
+            )
+        })),
+        "crashlog.rolling_name" => Ok(json!({
+            "text": crashlog::rolling_name(
+                arg_i64_default(args, "epochMs", 0),
+                arg_i64_default(args, "offsetSec", 0)
+            )
+        })),
+        "crashlog.crash_name" => Ok(json!({
+            "text": crashlog::crash_name(
+                arg_i64_default(args, "epochMs", 0),
+                arg_i64_default(args, "offsetSec", 0)
+            )
+        })),
+        "crashlog.report" => Ok(json!({
+            "text": crashlog::report(
+                &arg_str(args, "timestamp")?,
+                &args.get("versionName").and_then(|v| v.as_str()).unwrap_or(""),
+                arg_i64_default(args, "versionCode", 0),
+                &args.get("device").and_then(|v| v.as_str()).unwrap_or(""),
+                &args.get("androidVersion").and_then(|v| v.as_str()).unwrap_or(""),
+                arg_i64_default(args, "sdkInt", 0),
+                &args.get("threadName").and_then(|v| v.as_str()).unwrap_or(""),
+                &args.get("stacktrace").and_then(|v| v.as_str()).unwrap_or(""),
             )
         })),
 

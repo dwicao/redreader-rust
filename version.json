@@ -1,9 +1,9 @@
 {
-  "version": "1.63-rust17",
-  "versionCode": 185,
-  "tag": "v1.63-rust17",
-  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.63-rust17/RedReaderRust-v1.63-rust17.apk",
+  "version": "1.63-rust18",
+  "versionCode": 186,
+  "tag": "v1.63-rust18",
+  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.63-rust18/RedReaderRust-v1.63-rust18.apk",
   "sha256": "",
   "size": 0,
-  "releaseNotes": "Phase 2 of the Rust-coverage audit: Reddit mutation request building (vote/save/hide/subscribe/comment/submit/compose/morechildren, form encoding, retry policy, API error extraction, filter settings), OAuth token response parsing/expiry/me-username/user-agent, and preference value parsing (theme/layout/count/sort decisions, id-list and custom-subreddit storage formats) now live in the Rust core with ported tests; Kotlin keeps only HTTP execution and UI. Rust share: 54.3% of the logic layer, 30.4% of all production lines."
+  "releaseNotes": "Phase 3 of the Rust-coverage audit: crash-log formatting (timestamps, file names, report) in a new Rust crashlog module; SHA-256 cache keys, cache freshness, bitmap sample size and cache extensions, best-thumbnail selection and thumb height, post subtitle / comment header text building, the HTML reader document template, and the toolbar hide/show decision now live in the Rust core with tests. Kotlin keeps Android file/MediaStore IO, bitmap decode, and view animation. Rust share: 57.0% of the logic layer, 32.8% of all production lines."
 }

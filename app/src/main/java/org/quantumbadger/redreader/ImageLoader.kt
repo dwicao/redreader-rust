@@ -7,10 +7,10 @@ import android.os.Handler
 import android.os.Looper
 import android.util.LruCache
 import android.widget.ImageView
+import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
-import java.security.MessageDigest
 import java.util.concurrent.Executors
 
 /**
@@ -119,25 +119,23 @@ object ImageLoader {
         }
     }
 
-    private fun calculateSampleSize(bounds: BitmapFactory.Options, maxDimension: Int): Int {
-        var sample = 1
-        var width = bounds.outWidth
-        var height = bounds.outHeight
-        while (width / 2 >= maxDimension || height / 2 >= maxDimension) {
-            width /= 2
-            height /= 2
-            sample *= 2
-        }
-        return sample
-    }
+    private fun calculateSampleSize(bounds: BitmapFactory.Options, maxDimension: Int): Int =
+        RustCore.call(
+            "media.sample_size",
+            JSONObject()
+                .put("width", bounds.outWidth)
+                .put("height", bounds.outHeight)
+                .put("maxDimension", maxDimension)
+        ).optInt("value", 1)
 
     private fun diskFile(context: Context, url: String): File {
         val dir = File(context.cacheDir, "images").apply { mkdirs() }
-        val hash = MessageDigest.getInstance("SHA-256")
-            .digest(url.toByteArray(Charsets.UTF_8))
-            .joinToString("") { "%02x".format(it) }
-        val ext = url.substringBefore('?').substringAfterLast('.', "img")
-            .takeIf { it.length in 2..5 } ?: "img"
+        val hash = RustCore.callString(
+            "util.sha256_hex", JSONObject().put("text", url), "text"
+        )
+        val ext = RustCore.callString(
+            "media.cache_extension", JSONObject().put("url", url), "text"
+        )
         return File(dir, "$hash.$ext")
     }
 }

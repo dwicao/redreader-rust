@@ -1,6 +1,7 @@
 //! Small string/encoding helpers shared by the other modules.
 
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 
 /// Percent-encode a string for use as a URL query/form component
 /// (application/x-www-form-urlencoded style, but spaces become `%20` so the
@@ -526,6 +527,121 @@ pub fn parse_custom_subs(text: &str) -> Vec<Value> {
         .collect()
 }
 
+/// Lowercase hex SHA-256 of the input text (cache file naming).
+pub fn sha256_hex(text: &str) -> String {
+    let digest = Sha256::digest(text.as_bytes());
+    let mut out = String::with_capacity(64);
+    for b in digest {
+        out.push_str(&format!("{:02x}", b));
+    }
+    out
+}
+
+/// Whether a cache entry modified at `last_modified_ms` is still fresh at
+/// `now_ms` for `max_age_ms` (age <= max_age).
+pub fn cache_fresh(now_ms: i64, last_modified_ms: i64, max_age_ms: i64) -> bool {
+    now_ms - last_modified_ms <= max_age_ms
+}
+
+/// Bitmap sample size: halve while either dimension stays >= max_dim.
+pub fn sample_size(width: i64, height: i64, max_dimension: i64) -> i64 {
+    let max_dimension = max_dimension.max(1);
+    let mut sample: i64 = 1;
+    let mut w = width;
+    let mut h = height;
+    while w / 2 >= max_dimension || h / 2 >= max_dimension {
+        w /= 2;
+        h /= 2;
+        sample *= 2;
+    }
+    sample
+}
+
+/// Cache file extension for a URL: the suffix after the last dot of the
+/// query-stripped URL when 2..=5 chars, else "img".
+pub fn cache_extension(url: &str) -> String {
+    let clean = url.split('?').next().unwrap_or(url);
+    // Kotlin `substringAfterLast('.', "img")`: no dot -> "img".
+    let candidate = if clean.contains('.') {
+        clean.rsplit('.').next().unwrap_or("img")
+    } else {
+        "img"
+    };
+    if (2..=5).contains(&candidate.chars().count()) {
+        candidate.to_string()
+    } else {
+        "img".to_string()
+    }
+}
+
+/// Sharpest sensible thumbnail choice: gallery item, else the smallest
+/// preview resolution at least as wide as the target (else the largest),
+/// else the full preview, else the small thumbnail. Returns
+/// (url, width, height); dimensions 0 when unknown.
+#[allow(clippy::too_many_arguments)]
+pub fn best_thumb(
+    is_gallery: bool,
+    gallery_url: &str,
+    gallery_width: i64,
+    gallery_height: i64,
+    details: &[(String, i64, i64)],
+    preview_source: &str,
+    thumbnail: &str,
+    target_width: i64,
+) -> (String, i64, i64) {
+    if is_gallery {
+        return (gallery_url.to_string(), gallery_width, gallery_height);
+    }
+    if !details.is_empty() {
+        if let Some(chosen) = details.iter().find(|d| d.1 >= target_width) {
+            return chosen.clone();
+        }
+        if let Some(last) = details.last() {
+            return last.clone();
+        }
+    }
+    if !preview_source.is_empty() {
+        return (preview_source.to_string(), 0, 0);
+    }
+    (thumbnail.to_string(), 0, 0)
+}
+
+/// Deterministic thumbnail height (px) from source aspect, ratio clamped
+/// to [0.25, 4]; 0 means "wrap content" (unknown aspect).
+pub fn thumb_height(thumb_width: i64, src_width: i64, src_height: i64) -> i64 {
+    if src_width <= 0 || src_height <= 0 {
+        return 0;
+    }
+    let ratio = (src_height as f64 / src_width as f64).clamp(0.25, 4.0);
+    ((thumb_width as f64 * ratio) as i64).max(1)
+}
+
+/// Toolbar hide/show decision for one scroll event. Returns
+/// (action, accumulator, hidden) with action "show" | "hide" | "none".
+/// At the top of the list the toolbar always shows.
+pub fn toolbar_action(
+    dy: i64,
+    can_scroll_up: bool,
+    hidden: bool,
+    accumulator: i64,
+    threshold: i64,
+) -> (&'static str, i64, bool) {
+    if dy == 0 {
+        return ("none", accumulator, hidden);
+    }
+    let acc = accumulator + dy;
+    if !can_scroll_up {
+        return ("show", 0, false);
+    }
+    if acc > threshold {
+        ("hide", 0, true)
+    } else if acc < -threshold {
+        ("show", 0, false)
+    } else {
+        ("none", acc, hidden)
+    }
+}
+
 /// Serializes custom-subreddit entries as a JSON array string.
 pub fn serialize_custom_subs(entries: &[Value]) -> String {
     let cleaned: Vec<Value> = entries
@@ -734,6 +850,71 @@ mod tests {
         assert_eq!(parse_custom_subs("not json").len(), 0);
         assert_eq!(parse_custom_subs("{}").len(), 0);
         assert_eq!(serialize_custom_subs(&[]), "[]");
+    }
+
+    #[test]
+    fn phase3_helper_cases() {
+        // SHA-256 of "abc" (known vector) and of the empty string.
+        assert_eq!(
+            sha256_hex("abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+        assert_eq!(
+            sha256_hex(""),
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        );
+
+        assert!(cache_fresh(1000, 900, 200));
+        assert!(cache_fresh(1000, 800, 200));
+        assert!(!cache_fresh(1000, 799, 200));
+
+        assert_eq!(sample_size(4000, 3000, 1000), 4);
+        assert_eq!(sample_size(8000, 100, 1000), 8);
+        assert_eq!(sample_size(500, 500, 1000), 1);
+        assert_eq!(sample_size(500, 500, 0), 256);
+
+        assert_eq!(cache_extension("https://i.redd.it/abc.jpg?w=1"), "jpg");
+        assert_eq!(cache_extension("https://i.redd.it/abc"), "img");
+        assert_eq!(cache_extension("https://x/ab"), "img");
+        assert_eq!(cache_extension("https://x/a.toolong"), "img");
+        assert_eq!(cache_extension("https://x/a.webp"), "webp");
+
+        let details = vec![
+            ("small".to_string(), 108, 81),
+            ("mid".to_string(), 540, 405),
+            ("large".to_string(), 1080, 810),
+        ];
+        assert_eq!(
+            best_thumb(false, "", 0, 0, &details, "src", "thumb", 500),
+            ("mid".into(), 540, 405)
+        );
+        assert_eq!(
+            best_thumb(false, "", 0, 0, &details, "src", "thumb", 2000).0,
+            "large"
+        );
+        assert_eq!(
+            best_thumb(true, "g.jpg", 100, 200, &details, "src", "thumb", 500),
+            ("g.jpg".into(), 100, 200)
+        );
+        assert_eq!(
+            best_thumb(false, "", 0, 0, &[], "src", "thumb", 500),
+            ("src".into(), 0, 0)
+        );
+        assert_eq!(
+            best_thumb(false, "", 0, 0, &[], "", "thumb", 500),
+            ("thumb".into(), 0, 0)
+        );
+
+        assert_eq!(thumb_height(1000, 1000, 500), 500);
+        assert_eq!(thumb_height(1000, 100, 1000), 4000); // ratio clamped to 4
+        assert_eq!(thumb_height(1000, 1000, 100), 250); // clamped to 0.25
+        assert_eq!(thumb_height(1000, 0, 100), 0);
+
+        assert_eq!(toolbar_action(0, true, false, 10, 48), ("none", 10, false));
+        assert_eq!(toolbar_action(30, true, false, 30, 48), ("hide", 0, true));
+        assert_eq!(toolbar_action(-30, true, true, -30, 48), ("show", 0, false));
+        assert_eq!(toolbar_action(10, true, false, 10, 48), ("none", 20, false));
+        assert_eq!(toolbar_action(5, false, true, 0, 48), ("show", 0, false));
     }
 
     #[test]

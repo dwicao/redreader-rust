@@ -137,19 +137,20 @@ object UiHelpers {
 
         list.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
-                if (dy == 0) return
-                accumulator += dy
-                if (!rv.canScrollVertically(-1)) {
-                    accumulator = 0
-                    setHidden(false)
-                    return
-                }
-                if (accumulator > threshold) {
-                    setHidden(true)
-                    accumulator = 0
-                } else if (accumulator < -threshold) {
-                    setHidden(false)
-                    accumulator = 0
+                // Hide/show decision (accumulator + threshold) lives in Rust.
+                val r = RustCore.call(
+                    "ui.toolbar_action",
+                    JSONObject()
+                        .put("dy", dy)
+                        .put("canScrollUp", rv.canScrollVertically(-1))
+                        .put("hidden", hidden)
+                        .put("accumulator", accumulator)
+                        .put("threshold", threshold)
+                )
+                accumulator = r.optInt("accumulator")
+                when (r.optString("action")) {
+                    "hide" -> setHidden(true)
+                    "show" -> setHidden(false)
                 }
             }
         })
@@ -568,22 +569,12 @@ object UiHelpers {
         }
     }
 
-    fun markdownHtmlDocument(bodyHtmlFragment: String, dark: Boolean): String {
-        val fg = if (dark) "#eeeeee" else "#111111"
-        val bg = if (dark) "#111111" else "#ffffff"
-        val link = if (dark) "#9cdcdc" else "#1155cc"
-        return """
-            <!DOCTYPE html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"/>
-            <style>
-            body { font-family: sans-serif; background:$bg; color:$fg; margin:16px; font-size:16px; line-height:1.45; }
-            a { color:$link; }
-            blockquote { border-left: 3px solid #888; margin-left: 4px; padding-left: 10px; color: $fg; }
-            code { font-family: monospace; background: rgba(128,128,128,0.25); padding: 1px 4px; }
-            pre { font-family: monospace; background: rgba(128,128,128,0.18); padding: 8px; overflow-x: auto; }
-            img { max-width: 100%; height: auto; }
-            </style></head><body>$bodyHtmlFragment</body></html>
-        """.trimIndent()
-    }
+    fun markdownHtmlDocument(bodyHtmlFragment: String, dark: Boolean): String =
+        RustCore.callString(
+            "markdown.document_html",
+            JSONObject().put("bodyHtml", bodyHtmlFragment).put("dark", dark),
+            "html"
+        )
 }
 
 /** Base activity: theme application plus coroutine helpers for API calls. */

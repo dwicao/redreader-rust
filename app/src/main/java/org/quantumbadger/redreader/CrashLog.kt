@@ -6,10 +6,10 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.util.Log
+import org.json.JSONObject
 import java.io.File
-import java.text.SimpleDateFormat
 import java.util.Date
-import java.util.Locale
+import java.util.TimeZone
 
 /**
  * Crash + diagnostic logging into the public `Download/redreader-rust/`
@@ -70,16 +70,31 @@ object CrashLog {
         }
     }
 
-    // --- pure formatting (JVM-testable) --------------------------------------
+    // --- formatting (implemented in the Rust core; see crashlog.rs) ---------
 
-    fun timestamp(): String =
-        SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US).format(Date())
+    private fun offsetSec(epochMs: Long): Int =
+        TimeZone.getDefault().getOffset(epochMs) / 1000
 
-    fun rollingLogName(date: Date): String =
-        "redreader-rust-" + SimpleDateFormat("yyyy-MM-dd", Locale.US).format(date) + ".log"
+    fun timestamp(): String {
+        val now = System.currentTimeMillis()
+        return RustCore.callString(
+            "crashlog.timestamp",
+            JSONObject().put("epochMs", now).put("offsetSec", offsetSec(now)),
+            "text"
+        )
+    }
 
-    fun crashFileName(date: Date): String =
-        "crash-" + SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(date) + ".log"
+    fun rollingLogName(date: Date): String = RustCore.callString(
+        "crashlog.rolling_name",
+        JSONObject().put("epochMs", date.time).put("offsetSec", offsetSec(date.time)),
+        "text"
+    )
+
+    fun crashFileName(date: Date): String = RustCore.callString(
+        "crashlog.crash_name",
+        JSONObject().put("epochMs", date.time).put("offsetSec", offsetSec(date.time)),
+        "text"
+    )
 
     fun formatReport(
         timestamp: String,
@@ -90,17 +105,19 @@ object CrashLog {
         sdkInt: Int,
         threadName: String,
         throwable: Throwable
-    ): String = buildString {
-        append("RedReader Rust crash report\n")
-        append("Time: ").append(timestamp).append("\n")
-        append("Version: ").append(versionName)
-            .append(" (").append(versionCode).append(")\n")
-        append("Device: ").append(device).append("\n")
-        append("Android: ").append(androidVersion)
-            .append(" (SDK ").append(sdkInt).append(")\n")
-        append("Thread: ").append(threadName).append("\n\n")
-        append(throwable.stackTraceToString())
-    }
+    ): String = RustCore.callString(
+        "crashlog.report",
+        JSONObject()
+            .put("timestamp", timestamp)
+            .put("versionName", versionName)
+            .put("versionCode", versionCode)
+            .put("device", device)
+            .put("androidVersion", androidVersion)
+            .put("sdkInt", sdkInt)
+            .put("threadName", threadName)
+            .put("stacktrace", throwable.stackTraceToString()),
+        "text"
+    )
 
     // --- crash reporting ------------------------------------------------------
 

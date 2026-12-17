@@ -7,6 +7,20 @@
 
 use crate::util::{html_escape, html_unescape};
 
+/// Wraps an HTML fragment in a full standalone document for the WebView
+/// reader, with light/dark themed colors (port of the shell's former
+/// `markdownHtmlDocument` template).
+pub fn document_html(body_html: &str, dark: bool) -> String {
+    let (fg, bg, link) = if dark {
+        ("#eeeeee", "#111111", "#9cdcdc")
+    } else {
+        ("#111111", "#ffffff", "#1155cc")
+    };
+    format!(
+        "<!DOCTYPE html><html><head><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"/>\n<style>\nbody {{ font-family: sans-serif; background:{bg}; color:{fg}; margin:16px; font-size:16px; line-height:1.45; }}\na {{ color:{link}; }}\nblockquote {{ border-left: 3px solid #888; margin-left: 4px; padding-left: 10px; color: {fg}; }}\ncode {{ font-family: monospace; background: rgba(128,128,128,0.25); padding: 1px 4px; }}\npre {{ font-family: monospace; background: rgba(128,128,128,0.18); padding: 8px; overflow-x: auto; }}\nimg {{ max-width: 100%; height: auto; }}\n</style></head><body>{body_html}</body></html>"
+    )
+}
+
 /// Convert Reddit markdown to a sanitised HTML fragment.
 pub fn markdown_to_html(md: &str) -> String {
     let mut html = String::new();

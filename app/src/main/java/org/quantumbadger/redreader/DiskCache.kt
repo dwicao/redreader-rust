@@ -1,8 +1,8 @@
 package org.quantumbadger.redreader
 
 import android.content.Context
+import org.json.JSONObject
 import java.io.File
-import java.security.MessageDigest
 
 /**
  * Simple on-disk HTTP cache (the Rust port replaces the original
@@ -14,17 +14,27 @@ object DiskCache {
     private fun dir(context: Context): File =
         File(context.cacheDir, "http").apply { mkdirs() }
 
-    private fun keyFor(url: String, account: String): String {
-        val digest = MessageDigest.getInstance("SHA-256")
-            .digest("$account\n$url".toByteArray(Charsets.UTF_8))
-        return digest.joinToString("") { "%02x".format(it) }
-    }
+    private fun keyFor(url: String, account: String): String =
+        RustCore.callString(
+            "util.sha256_hex",
+            JSONObject().put("text", "$account\n$url"),
+            "text"
+        )
+
+    private fun isFresh(nowMs: Long, lastModifiedMs: Long, maxAgeMs: Long): Boolean =
+        RustCore.call(
+            "util.cache_fresh",
+            JSONObject()
+                .put("nowMs", nowMs)
+                .put("lastModifiedMs", lastModifiedMs)
+                .put("maxAgeMs", maxAgeMs)
+        ).optBoolean("fresh")
 
     /** Returns the body when a fresh-enough entry exists, else null. */
     fun get(context: Context, url: String, maxAgeMs: Long): String? {
         val file = File(dir(context), keyFor(url, currentAccount()))
         if (!file.exists()) return null
-        if (System.currentTimeMillis() - file.lastModified() > maxAgeMs) return null
+        if (!isFresh(System.currentTimeMillis(), file.lastModified(), maxAgeMs)) return null
         return runCatching { file.readText(Charsets.UTF_8) }.getOrNull()
     }
 
@@ -44,7 +54,7 @@ object DiskCache {
         var freed = 0L
         val now = System.currentTimeMillis()
         dir(context).listFiles()?.forEach { file ->
-            if (now - file.lastModified() > maxAgeMs) {
+            if (!isFresh(now, file.lastModified(), maxAgeMs)) {
                 freed += file.length()
                 runCatching { file.delete() }
             }

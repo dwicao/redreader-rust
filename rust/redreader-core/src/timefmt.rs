@@ -86,9 +86,97 @@ pub fn date_string(ts_secs: f64) -> String {
     )
 }
 
+/// Post subtitle line: `u/author • r/sub • age • domain • flags...`.
+#[allow(clippy::too_many_arguments)]
+pub fn post_subtitle(
+    author: &str,
+    subreddit: &str,
+    time_ago: &str,
+    domain: &str,
+    is_self: bool,
+    stickied: bool,
+    over18: bool,
+    spoiler: bool,
+    archived: bool,
+    saved: bool,
+    hidden: bool,
+    distinguished: &str,
+    author_flair: &str,
+) -> String {
+    let mut out = format!("u/{} • r/{} • {}", author, subreddit, time_ago);
+    if !domain.is_empty() && !is_self {
+        out += &format!(" • {}", domain);
+    }
+    if stickied {
+        out += " • stickied";
+    }
+    if over18 {
+        out += " • NSFW";
+    }
+    if spoiler {
+        out += " • spoiler";
+    }
+    if archived {
+        out += " • archived";
+    }
+    if saved {
+        out += " • saved";
+    }
+    if hidden {
+        out += " • hidden";
+    }
+    if !distinguished.is_empty() {
+        out += &format!(" • {}", distinguished);
+    }
+    if !author_flair.is_empty() {
+        out += &format!(" • {}", author_flair);
+    }
+    out
+}
+
+/// Comment header line: `author (OP) • flair • score • age • flags...`.
+#[allow(clippy::too_many_arguments)]
+pub fn comment_header(
+    author: &str,
+    post_author: &str,
+    author_flair: &str,
+    score_text: &str,
+    time_ago: &str,
+    edited: bool,
+    stickied: bool,
+    distinguished: &str,
+    new_msg: bool,
+    collapsed: bool,
+) -> String {
+    let mut out = author.to_string();
+    if author == post_author && !post_author.is_empty() {
+        out += " (OP)";
+    }
+    if !author_flair.is_empty() {
+        out += &format!(" • {}", author_flair);
+    }
+    out += &format!(" • {} • {}", score_text, time_ago);
+    if edited {
+        out += " • edited";
+    }
+    if stickied {
+        out += " • sticky";
+    }
+    if !distinguished.is_empty() {
+        out += &format!(" • {}", distinguished);
+    }
+    if new_msg {
+        out += " • new";
+    }
+    if collapsed {
+        out += " • collapsed";
+    }
+    out
+}
+
 /// Days since 1970-01-01 -> (year, month 1-12, day 1-31). Howard Hinnant's
 /// `civil_from_days` algorithm.
-fn civil_from_days(z: i64) -> (i64, u32, u32) {
+pub(crate) fn civil_from_days(z: i64) -> (i64, u32, u32) {
     let z = z + 719468;
     let era = if z >= 0 { z } else { z - 146096 } / 146097;
     let doe = (z - era * 146097) as u64; // [0, 146096]
@@ -130,5 +218,28 @@ mod tests {
         // 1700000000 = 2023-11-14 22:13:20 UTC
         assert_eq!(date_string(1_700_000_000.0), "14 Nov 2023, 22:13");
         assert_eq!(date_string(0.0), "1 Jan 1970, 00:00");
+    }
+
+    #[test]
+    fn subtitle_and_comment_header_shapes() {
+        let s = post_subtitle(
+            "bob", "android", "3h", "example.com", false,
+            true, true, false, false, true, false, "", "flair",
+        );
+        assert_eq!(
+            s,
+            "u/bob • r/android • 3h • example.com • stickied • NSFW • saved • flair"
+        );
+        // Self posts omit the domain.
+        let s = post_subtitle(
+            "bob", "self", "1d", "self.android", true,
+            false, false, false, false, false, false, "", "",
+        );
+        assert_eq!(s, "u/bob • r/self • 1d");
+
+        let h = comment_header("alice", "alice", "mod", "1.2k", "5m", true, false, "admin", true, false);
+        assert_eq!(h, "alice (OP) • mod • 1.2k • 5m • edited • admin • new");
+        let h = comment_header("bob", "alice", "", "42", "1h", false, true, "", false, true);
+        assert_eq!(h, "bob • 42 • 1h • sticky • collapsed");
     }
 }
