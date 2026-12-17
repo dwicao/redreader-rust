@@ -5,12 +5,17 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import androidx.core.content.FileProvider
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -91,11 +96,49 @@ object UpdateChecker {
             runCatching { activity.startActivity(intent) }
             return
         }
+        // Progress dialog: bar + percent/size label, Cancel button (and
+        // back/outside dismiss) cancels the download job mid-stream.
+        val density = activity.resources.displayMetrics.density
+        val pad = (20 * density).toInt()
+        val progressBar = ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            progress = 0
+        }
+        val statusText = TextView(activity).apply { text = "Downloading update…" }
+        val layout = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad / 2, pad, 0)
+            addView(progressBar)
+            addView(statusText)
+        }
         val scope = (activity as LifecycleOwner).lifecycleScope
-        scope.launch {
-            UiHelpers.toast(activity, "Downloading update…")
+        var downloadJob: kotlinx.coroutines.Job? = null
+        val dialog = AlertDialog.Builder(activity)
+            .setTitle("Downloading update")
+            .setView(layout)
+            .setNegativeButton("Cancel") { _, _ -> downloadJob?.cancel() }
+            .setOnCancelListener { downloadJob?.cancel() }
+            .create()
+        fun reportProgress(downloaded: Long, total: Long) {
+            val label = if (total > 0) {
+                val pct = (downloaded * 100 / total).toInt()
+                progressBar.isIndeterminate = false
+                progressBar.progress = pct
+                "Downloading… $pct% (${formatBytes(downloaded)} / ${formatBytes(total)})"
+            } else {
+                progressBar.isIndeterminate = true
+                "Downloading… ${formatBytes(downloaded)}"
+            }
+            statusText.text = label
+        }
+        downloadJob = scope.launch {
             try {
-                val file = withContext(Dispatchers.IO) { download(activity, apkUrl) }
+                val file = withContext(Dispatchers.IO) {
+                    download(activity, apkUrl) { downloaded, total ->
+                        withContext(Dispatchers.Main) { reportProgress(downloaded, total) }
+                    }
+                }
+                dialog.dismiss()
                 val uri = FileProvider.getUriForFile(
                     activity, "org.quantumbadger.redreader.fileprovider", file
                 )
@@ -105,25 +148,66 @@ object UpdateChecker {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
                 activity.startActivity(install)
+            } catch (e: CancellationException) {
+                dialog.dismiss()
+                UiHelpers.toast(activity, "Download cancelled")
+                throw e
             } catch (e: Exception) {
+                dialog.dismiss()
                 UiHelpers.toast(activity, "Download failed: ${e.message}")
             }
         }
+        dialog.show()
     }
 
-    private fun download(activity: Activity, apkUrl: String): File {
+    private fun formatBytes(bytes: Long): String {
+        return when {
+            bytes < 1024 -> "$bytes B"
+            bytes < 1024 * 1024 -> String.format("%.1f KB", bytes / 1024.0)
+            else -> String.format("%.1f MB", bytes / (1024.0 * 1024.0))
+        }
+    }
+
+    /** Chunked download reporting (downloaded,total); total=-1 when the
+     *  server sends no length. Cancellation deletes the partial file. */
+    private suspend fun download(
+        activity: Activity,
+        apkUrl: String,
+        onProgress: suspend (Long, Long) -> Unit
+    ): File {
         val dir = File(activity.cacheDir, "updates").apply { mkdirs() }
         val file = File(dir, "RedReader-update.apk")
         val conn = URL(apkUrl).openConnection() as HttpURLConnection
         conn.connectTimeout = 30000
         conn.readTimeout = 120000
-        if (conn.responseCode !in 200..299) {
-            throw IllegalStateException("HTTP ${conn.responseCode}")
+        try {
+            if (conn.responseCode !in 200..299) {
+                throw IllegalStateException("HTTP ${conn.responseCode}")
+            }
+            val total = conn.contentLengthLong
+            var downloaded = 0L
+            var completed = false
+            try {
+                conn.inputStream.use { input ->
+                    file.outputStream().use { output ->
+                        val buffer = ByteArray(64 * 1024)
+                        while (true) {
+                            ensureActive()
+                            val read = input.read(buffer)
+                            if (read < 0) break
+                            output.write(buffer, 0, read)
+                            downloaded += read
+                            onProgress(downloaded, total)
+                        }
+                    }
+                }
+                completed = true
+                return file
+            } finally {
+                if (!completed) runCatching { file.delete() }
+            }
+        } finally {
+            conn.disconnect()
         }
-        conn.inputStream.use { input ->
-            file.outputStream().use { output -> input.copyTo(output) }
-        }
-        conn.disconnect()
-        return file
     }
 }
