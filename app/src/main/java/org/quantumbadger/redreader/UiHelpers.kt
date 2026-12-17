@@ -8,7 +8,6 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ImageDecoder
-import android.graphics.Movie
 import android.graphics.PixelFormat
 import android.graphics.drawable.AnimatedImageDrawable
 import android.graphics.drawable.BitmapDrawable
@@ -312,7 +311,7 @@ object UiHelpers {
      * Completion is guarded by span identity so a recycled holder can
      * never receive another row's image.
      */
-    private inner class InlineImageGetter(
+    private class InlineImageGetter(
         context: Context,
         private val textView: TextView
     ) : Html.ImageGetter {
@@ -367,23 +366,20 @@ object UiHelpers {
 
         @SuppressLint("NewApi")
         private fun decodeInline(source: String, bytes: ByteArray, targetWidth: Int): Drawable? {
-            val isGif = isGifUrl(source) ||
+            val isGif = UiHelpers.isGifUrl(source) ||
                 (bytes.size > 6 && bytes[0] == 'G'.code.toByte() &&
                     bytes[1] == 'I'.code.toByte() && bytes[2] == 'F'.code.toByte())
-            if (isGif) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                    val drawable = ImageDecoder.decodeDrawable(
-                        ImageDecoder.createSource(ByteBuffer.wrap(bytes))
-                    )
-                    (drawable as? AnimatedImageDrawable)?.let {
-                        it.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
-                        it.start()
-                    }
-                    return drawable
+            if (isGif && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val drawable = ImageDecoder.decodeDrawable(
+                    ImageDecoder.createSource(ByteBuffer.wrap(bytes))
+                )
+                (drawable as? AnimatedImageDrawable)?.let {
+                    it.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
+                    it.start()
                 }
-                @Suppress("DEPRECATION")
-                return Movie.decodeByteArray(bytes, 0, bytes.size)
+                return drawable
             }
+            // Still images, and GIFs below API 28 (first frame only).
             val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
             val resources: Resources = appContext.resources
             return BitmapDrawable(resources, bitmap)
