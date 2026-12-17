@@ -38,6 +38,10 @@ fn arg_f64_default(args: &Value, key: &str, default: f64) -> f64 {
     args.get(key).and_then(|v| v.as_f64()).unwrap_or(default)
 }
 
+fn arg_i64_default(args: &Value, key: &str, default: i64) -> i64 {
+    args.get(key).and_then(|v| v.as_i64()).unwrap_or(default)
+}
+
 /// The single dispatch entry point. `method` is a dotted name such as
 /// `reddit.parse_listing`; `args` is the JSON argument object.
 pub fn dispatch(method: &str, args: &Value) -> Result<Value, String> {
@@ -92,6 +96,7 @@ pub fn dispatch(method: &str, args: &Value) -> Result<Value, String> {
         "url.gallery_path" => {
             Ok(json!({"path": url_parser::gallery_path(&arg_str(args, "galleryId")?)}))
         }
+        "url.route" => Ok(url_parser::route_url(&arg_str(args, "url")?)),
 
         // --- Markdown / HTML ---
         "markdown.to_html" => Ok(json!({"html": markdown::markdown_to_html(&arg_str(args, "text")?)})),
@@ -160,6 +165,76 @@ pub fn dispatch(method: &str, args: &Value) -> Result<Value, String> {
             // Args may carry raw text; encode its UTF-8 bytes.
             Ok(json!({"text": util::b64_encode(arg_str(args, "text")?.as_bytes())}))
         }
+        "util.strip_query" => Ok(json!({"text": util::strip_query(&arg_str(args, "url")?)})),
+        "util.normalize_subreddit_combo" => Ok(json!({
+            "combo": util::normalize_subreddit_combo(&arg_str(args, "text")?).unwrap_or_default()
+        })),
+        "util.clamp_gallery_index" => Ok(json!({
+            "value": util::clamp_gallery_index(
+                arg_i64_default(args, "index", 0),
+                arg_i64_default(args, "total", 0)
+            )
+        })),
+        "util.gallery_indicator" => Ok(json!({
+            "text": util::gallery_indicator(
+                arg_i64_default(args, "index", 0),
+                arg_i64_default(args, "total", 0)
+            )
+        })),
+        "util.adjacent_main_comment" => {
+            let depths: Vec<i64> = arg_value(args, "depths")?
+                .as_array()
+                .map(|arr| arr.iter().filter_map(|v| v.as_i64()).collect())
+                .unwrap_or_default();
+            Ok(json!({
+                "index": util::adjacent_main_comment(
+                    &depths,
+                    arg_i64_default(args, "from", -1),
+                    args.get("forward").and_then(|v| v.as_bool()).unwrap_or(true)
+                )
+            }))
+        }
+        "util.should_load_next_page" => Ok(json!({
+            "result": util::should_load_next_page(
+                arg_i64_default(args, "total", 0),
+                arg_i64_default(args, "lastVisible", -1),
+                arg_i64_default(args, "visibleCount", 0)
+            )
+        })),
+        "util.resolve_font_scale" => Ok(json!({
+            "value": util::resolve_font_scale(
+                &args.get("raw").and_then(|v| v.as_str()).unwrap_or(""),
+                &args.get("globalRaw").and_then(|v| v.as_str()).unwrap_or("")
+            )
+        })),
+        "util.audio_url_for_video" => Ok(json!({
+            "text": models::derive_audio_url(&arg_str(args, "url")?)
+        })),
+
+        // --- Media helpers ---
+        "media.is_video_url" => Ok(json!({"result": util::is_video_file_url(&arg_str(args, "url")?)})),
+        "media.is_gif_url" => Ok(json!({"result": util::is_gif_url(&arg_str(args, "url")?)})),
+        "media.is_webm_url" => Ok(json!({"result": util::is_webm_url(&arg_str(args, "url")?)})),
+        "media.kind_for_url" => Ok(json!({"kind": util::media_kind_for_url(&arg_str(args, "url")?)})),
+        "media.sniff_mime" => Ok(json!({
+            "mime": util::sniff_image_mime_hex(&arg_str(args, "hex")?).unwrap_or("")
+        })),
+        "media.inline_image_size" => {
+            let (w, h) = util::inline_image_size(
+                arg_i64_default(args, "iw", 0),
+                arg_i64_default(args, "ih", 0),
+                arg_i64_default(args, "maxW", 0),
+                arg_i64_default(args, "maxH", 0),
+            );
+            Ok(json!({"width": w, "height": h}))
+        }
+
+        // --- Self-update ---
+        "update.parse_version" => Ok(util::parse_version_json(
+            &arg_str(args, "text")?,
+            arg_i64_default(args, "currentCode", 0),
+        )?),
+
 
         _ => Err(format!("unknown method: {method}")),
     }

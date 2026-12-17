@@ -1,9 +1,9 @@
 {
-  "version": "1.63-rust15",
-  "versionCode": 183,
-  "tag": "v1.63-rust15",
-  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.63-rust15/RedReaderRust-v1.63-rust15.apk",
+  "version": "1.63-rust16",
+  "versionCode": 184,
+  "tag": "v1.63-rust16",
+  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.63-rust16/RedReaderRust-v1.63-rust16.apk",
   "sha256": "",
   "size": 0,
-  "releaseNotes": "GIFs in comments now display: GIF URLs are fetched as GIF (no WebP transcode), inline decode routes by sniffed format with a first-frame fallback, and failed downloads are evicted from cache. Custom Subreddits are back in the Feed menu (add/remove named subreddit combinations). Comments screen shows a single loading spinner. Grid cards no longer show the 3-dot button — long-press a card to open its menu instead."
+  "releaseNotes": "Phase 1 of the Rust-coverage audit: pure helpers (media sniffing/kinds, subreddit-combo normalization, gallery indicator/clamping, inline-image fit, adjacent-main-comment, prefetch and font-scale decisions, DASH audio derivation) and URL routing decisions plus update version parsing now live in the Rust core with ported unit tests; Kotlin wrappers delegate over JNI. Rust share: 50.3% of the logic layer, 26.8% of all production lines."
 }

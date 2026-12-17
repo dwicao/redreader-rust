@@ -150,7 +150,7 @@ pub fn normalize_post(d: &Value) -> Value {
         .unwrap_or("")
         .to_string();
 
-    let preview_resolutions: Vec<Value> = d
+    let preview_resolution_details: Vec<Value> = d
         .get("preview")
         .and_then(|p| p.get("images"))
         .and_then(|imgs| imgs.as_array())
@@ -167,6 +167,14 @@ pub fn normalize_post(d: &Value) -> Value {
                 .collect()
         })
         .unwrap_or_default();
+    let preview_resolutions: Vec<Value> = preview_resolution_details
+        .iter()
+        .filter_map(|r| {
+            r.get("url")
+                .and_then(|x| x.as_str())
+                .map(|u| json!(u))
+        })
+        .collect();
 
     let thumbnail_raw = s(d, "thumbnail");
     let thumbnail = if is_usable_thumbnail(&thumbnail_raw) {
@@ -214,6 +222,7 @@ pub fn normalize_post(d: &Value) -> Value {
         "thumbnailRaw": thumbnail_raw,
         "previewSource": preview_source,
         "previewResolutions": preview_resolutions,
+        "previewResolutionDetails": preview_resolution_details,
         "mediaVideoUrl": media_video,
         "mediaDashUrl": media_dash,
         "mediaAudioUrl": derive_audio_url(&media_video),

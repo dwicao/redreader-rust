@@ -36,10 +36,19 @@ object UpdateChecker {
                 val text = withContext(Dispatchers.IO) {
                     RedditApi.getBareText(VERSION_JSON_URL)
                 }
-                val json = JSONObject(text)
-                val latestCode = json.optInt("versionCode", BuildConfig.VERSION_CODE)
-                if (latestCode > BuildConfig.VERSION_CODE) {
-                    showUpdateDialog(activity, json)
+                val info = RustCore.call(
+                    "update.parse_version",
+                    JSONObject()
+                        .put("text", text)
+                        .put("currentCode", BuildConfig.VERSION_CODE)
+                )
+                if (info.optBoolean("updateAvailable")) {
+                    showUpdateDialog(
+                        activity,
+                        info.optString("version"),
+                        info.optString("apkUrl"),
+                        info.optString("releaseNotes")
+                    )
                 } else if (manual) {
                     UiHelpers.toast(activity, "RedReader is up to date (${BuildConfig.VERSION_NAME})")
                 }
@@ -51,11 +60,10 @@ object UpdateChecker {
         }
     }
 
-    private fun showUpdateDialog(activity: Activity, json: JSONObject) {
+    private fun showUpdateDialog(
+        activity: Activity, versionName: String, apkUrl: String, notes: String
+    ) {
         if (activity.isFinishing || activity.isDestroyed) return
-        val versionName = json.optString("version")
-        val apkUrl = json.optString("apkUrl")
-        val notes = json.optString("releaseNotes")
         AlertDialog.Builder(activity)
             .setTitle("Update available: $versionName")
             .setMessage(

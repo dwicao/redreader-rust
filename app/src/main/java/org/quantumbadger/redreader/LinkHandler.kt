@@ -12,101 +12,72 @@ import org.quantumbadger.redreader.activities.PostListingActivity
 import org.quantumbadger.redreader.activities.SubredditAboutActivity
 
 /**
- * Opens a URL the way the original `LinkHandler` does: Reddit URLs are
- * classified by the Rust core (`url.parse`, port of `RedditURLParser`) and
- * routed to in-app screens; everything else goes to the browser.
+ * Opens a URL the way the original `LinkHandler` does: the Rust core
+ * (`url.route`, port of `RedditURLParser` + routing) decides the route
+ * and parameters; this object only executes the matching in-app intent.
+ * Everything unrouted goes to the browser.
  */
 object LinkHandler {
 
     fun open(context: Context, url: String) {
-        val parsed = RustCore.call("url.parse", JSONObject().put("url", url))
-        val type = parsed.optString("type")
-        fun optString(key: String): String? =
-            parsed.optString(key).takeIf { it.isNotEmpty() && it != "null" }
+        val route = RustCore.call("url.route", JSONObject().put("url", url))
+        fun s(key: String): String = route.optString(key)
+        fun sn(key: String): String? = s(key).takeIf { it.isNotEmpty() }
 
-        when (type) {
-            "external", "unknown" -> UiHelpers.openExternal(context, url)
-            "subreddit_listing" -> {
-                val subreddit = optString("subreddit")
-                val feed = optString("feed")
-                val intent = if (subreddit.isNullOrEmpty()) {
-                    PostListingActivity.frontpageIntent(context, PostSortLite.default(context))
-                } else {
-                    PostListingActivity.subredditIntent(
-                        context, subreddit,
-                        optString("sort") ?: "hot",
-                        optString("timeFilter") ?: ""
-                    )
-                }
-                context.startActivity(intent)
-            }
+        when (route.optString("route")) {
+            "external" -> UiHelpers.openExternal(context, url)
+            "frontpage" -> context.startActivity(
+                PostListingActivity.frontpageIntent(context, PostSortLite.default(context))
+            )
+            "subreddit" -> context.startActivity(
+                PostListingActivity.subredditIntent(context, s("subreddit"), s("sort"), s("timeFilter"))
+            )
             "post_comments" -> context.startActivity(
                 CommentListingActivity.intent(
                     context,
-                    subreddit = optString("subreddit"),
-                    postId = optString("postId") ?: return,
-                    commentId = optString("commentId"),
-                    sort = optString("sort"),
+                    subreddit = sn("subreddit"),
+                    postId = s("postId"),
+                    commentId = sn("commentId"),
+                    sort = sn("sort"),
                     postJson = null
                 )
             )
-            "post_id" -> openPostById(context, optString("postId") ?: return)
-            "video_player" -> openVideoPlayer(
-                context,
-                optString("postId") ?: return,
-                optString("videoId") ?: ""
-            )
+            "post" -> openPostById(context, s("postId"))
+            "video" -> openVideoPlayer(context, s("postId"), s("videoId"), s("dashUrl"))
             "gallery" -> context.startActivity(
-                AlbumListingActivity.intent(context, galleryId = optString("galleryId") ?: return)
+                AlbumListingActivity.intent(context, galleryId = s("galleryId"))
             )
             "search" -> context.startActivity(
                 PostListingActivity.searchIntent(
                     context,
-                    query = optString("query") ?: "",
-                    subreddit = optString("subreddit"),
-                    sort = optString("sort") ?: "relevance"
+                    query = s("query"),
+                    subreddit = sn("subreddit"),
+                    sort = s("sort")
                 )
             )
-            "user_post_listing" -> context.startActivity(
-                PostListingActivity.userIntent(context, "user_posts", optString("username") ?: return, optString("sort") ?: "new")
+            "user" -> context.startActivity(
+                PostListingActivity.userIntent(context, s("kind"), s("username"), s("sort"))
             )
-            "user_comment_listing" -> context.startActivity(
-                PostListingActivity.userIntent(context, "user_comments", optString("username") ?: return, optString("sort") ?: "new")
-            )
-            "user_overview_listing", "user_profile" -> context.startActivity(
-                PostListingActivity.userIntent(context, "user_overview", optString("username") ?: return, optString("sort") ?: "new")
-            )
-            "user_special_listing" -> {
-                val tab = optString("tab") ?: "saved"
-                val kind = when (tab) {
-                    "hidden" -> "user_hidden"
-                    "upvoted" -> "user_upvoted"
-                    "downvoted" -> "user_downvoted"
-                    else -> "user_saved"
-                }
-                context.startActivity(
-                    PostListingActivity.userIntent(context, kind, optString("username") ?: return, optString("sort") ?: "new")
-                )
-            }
-            "multireddit_listing" -> context.startActivity(
+            "multireddit" -> context.startActivity(
                 PostListingActivity.multiredditIntent(
                     context,
-                    username = optString("username") ?: return,
-                    multiName = optString("multiName") ?: return,
-                    sort = optString("sort") ?: "hot"
+                    username = s("username"),
+                    multiName = s("multiName"),
+                    sort = s("sort")
                 )
             )
             "subreddit_about" -> context.startActivity(
-                SubredditAboutActivity.intent(context, optString("subreddit") ?: return)
+                SubredditAboutActivity.intent(context, s("subreddit"))
             )
-            "compose_message" -> context.startActivity(
+            "compose" -> context.startActivity(
                 PMSendActivity.intent(
                     context,
-                    to = optString("to") ?: "",
-                    subject = optString("subject") ?: "",
-                    message = optString("message") ?: ""
+                    to = s("to"),
+                    subject = s("subject"),
+                    message = s("message")
                 )
             )
+            "none" -> Unit
             else -> UiHelpers.openExternal(context, url)
         }
     }
@@ -116,14 +87,16 @@ object LinkHandler {
      * fetch the post for its authoritative DASH manifest and play it in
      * the viewer; fall back to deriving the manifest URL from the slug.
      */
-    private fun openVideoPlayer(context: Context, postId: String, videoId: String) {
+    private fun openVideoPlayer(
+        context: Context, postId: String, videoId: String, derivedDash: String
+    ) {
         Thread {
             val main = android.os.Handler(android.os.Looper.getMainLooper())
             try {
                 val post = RedditApi.fetchPostById(context, postId)
                 main.post {
                     val dash = post?.mediaDashUrl?.takeIf { it.isNotEmpty() }
-                        ?: derivedDashUrl(videoId)
+                        ?: derivedDash
                     if (post != null && dash.isNotEmpty()) {
                         context.startActivity(
                             ImageViewActivity.intent(context, post.findUrl, post.title, dash)
@@ -148,9 +121,6 @@ object LinkHandler {
             }
         }.start()
     }
-
-    private fun derivedDashUrl(videoId: String): String =
-        if (videoId.isNotEmpty()) "https://v.redd.it/$videoId/DASHPlaylist.mpd" else ""
 
     private fun openPostById(context: Context, postId: String) {
         Thread {

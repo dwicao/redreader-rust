@@ -549,6 +549,163 @@ pub fn gallery_path(gallery_id: &str) -> String {
     format!("/gallery/{}.json?raw_json=1", url_encode(gallery_id))
 }
 
+/// Full routing decision for a URL (the shell executes the returned
+/// route; defaults for sort/tab/etc. are already applied here).
+/// Routes: external | none | frontpage | subreddit | post_comments |
+/// post | video | gallery | search | user | multireddit |
+/// subreddit_about | compose.
+pub fn route_url(raw: &str) -> Value {
+    let p = parse_url(raw);
+    let field = |key: &str| p.get(key).and_then(|v| v.as_str()).unwrap_or("");
+    let s = |key: &str| field(key).to_string();
+    let with_default = |key: &str, default: &str| {
+        let v = field(key);
+        if v.is_empty() {
+            default.to_string()
+        } else {
+            v.to_string()
+        }
+    };
+    let none = json!({"route": "none"});
+    match field("type") {
+        "subreddit_listing" => {
+            let sub = s("subreddit");
+            if sub.is_empty() {
+                json!({"route": "frontpage"})
+            } else {
+                json!({
+                    "route": "subreddit",
+                    "subreddit": sub,
+                    "sort": with_default("sort", "hot"),
+                    "timeFilter": s("timeFilter"),
+                })
+            }
+        }
+        "post_comments" => {
+            let post = s("postId");
+            if post.is_empty() {
+                none
+            } else {
+                json!({
+                    "route": "post_comments",
+                    "subreddit": s("subreddit"),
+                    "postId": post,
+                    "commentId": s("commentId"),
+                    "sort": s("sort"),
+                })
+            }
+        }
+        "post_id" => {
+            let post = s("postId");
+            if post.is_empty() {
+                none
+            } else {
+                json!({"route": "post", "postId": post})
+            }
+        }
+        "video_player" => {
+            let post = s("postId");
+            if post.is_empty() {
+                none
+            } else {
+                let video_id = s("videoId");
+                let dash_url = if video_id.is_empty() {
+                    String::new()
+                } else {
+                    format!("https://v.redd.it/{}/DASHPlaylist.mpd", video_id)
+                };
+                json!({
+                    "route": "video",
+                    "postId": post,
+                    "videoId": video_id,
+                    "dashUrl": dash_url,
+                })
+            }
+        }
+        "gallery" => {
+            let gallery = s("galleryId");
+            if gallery.is_empty() {
+                none
+            } else {
+                json!({"route": "gallery", "galleryId": gallery})
+            }
+        }
+        "search" => json!({
+            "route": "search",
+            "query": s("query"),
+            "subreddit": s("subreddit"),
+            "sort": with_default("sort", "relevance"),
+        }),
+        "user_post_listing" | "user_comment_listing" | "user_overview_listing"
+        | "user_profile" => {
+            let username = s("username");
+            if username.is_empty() {
+                none
+            } else {
+                let kind = match field("type") {
+                    "user_post_listing" => "user_posts",
+                    "user_comment_listing" => "user_comments",
+                    _ => "user_overview",
+                };
+                json!({
+                    "route": "user",
+                    "kind": kind,
+                    "username": username,
+                    "sort": with_default("sort", "new"),
+                })
+            }
+        }
+        "user_special_listing" => {
+            let username = s("username");
+            if username.is_empty() {
+                none
+            } else {
+                let kind = match field("tab") {
+                    "hidden" => "user_hidden",
+                    "upvoted" => "user_upvoted",
+                    "downvoted" => "user_downvoted",
+                    _ => "user_saved",
+                };
+                json!({
+                    "route": "user",
+                    "kind": kind,
+                    "username": username,
+                    "sort": with_default("sort", "new"),
+                })
+            }
+        }
+        "multireddit_listing" => {
+            let username = s("username");
+            let multi = s("multiName");
+            if username.is_empty() || multi.is_empty() {
+                none
+            } else {
+                json!({
+                    "route": "multireddit",
+                    "username": username,
+                    "multiName": multi,
+                    "sort": with_default("sort", "hot"),
+                })
+            }
+        }
+        "subreddit_about" => {
+            let sub = s("subreddit");
+            if sub.is_empty() {
+                none
+            } else {
+                json!({"route": "subreddit_about", "subreddit": sub})
+            }
+        }
+        "compose_message" => json!({
+            "route": "compose",
+            "to": s("to"),
+            "subject": s("subject"),
+            "message": s("message"),
+        }),
+        _ => json!({"route": "external", "url": raw}),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -600,5 +757,43 @@ mod tests {
         assert!(p.contains("after=t3_x"), "got {}", p);
         let p = listing_path(&json!({"kind":"frontpage"}));
         assert!(p.starts_with("/best.json"), "got {}", p);
+    }
+
+    #[test]
+    fn route_decisions() {
+        let r = route_url("https://www.reddit.com/r/android/");
+        assert_eq!(r["route"], "subreddit");
+        assert_eq!(r["subreddit"], "android");
+        assert_eq!(r["sort"], "hot");
+
+        let r = route_url("https://www.reddit.com/");
+        assert_eq!(r["route"], "frontpage");
+
+        let r = route_url("https://www.reddit.com/r/android/comments/abc123/title/def456/");
+        assert_eq!(r["route"], "post_comments");
+        assert_eq!(r["postId"], "abc123");
+        assert_eq!(r["commentId"], "def456");
+
+        let r = route_url("https://www.reddit.com/link/abc123/video/xyz789/player");
+        assert_eq!(r["route"], "video");
+        assert_eq!(r["postId"], "abc123");
+        assert_eq!(r["dashUrl"], "https://v.redd.it/xyz789/DASHPlaylist.mpd");
+
+        let r = route_url("https://www.reddit.com/search/?q=hello");
+        assert_eq!(r["route"], "search");
+        assert_eq!(r["sort"], "relevance");
+
+        let r = route_url("https://www.reddit.com/user/spez/saved/");
+        assert_eq!(r["route"], "user");
+        assert_eq!(r["kind"], "user_saved");
+        assert_eq!(r["sort"], "new");
+
+        let r = route_url("https://www.reddit.com/user/spez/submitted/");
+        assert_eq!(r["route"], "user");
+        assert_eq!(r["kind"], "user_posts");
+
+        let r = route_url("https://example.com/foo");
+        assert_eq!(r["route"], "external");
+        assert_eq!(r["url"], "https://example.com/foo");
     }
 }

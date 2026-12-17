@@ -53,6 +53,10 @@ class ModelsTest {
              "subreddit":"android","numComments":0,"score":1,"createdUtc":1700000000.0,
              "previewSource":"https://i.redd.it/full.jpg",
              "previewResolutions":[
+               "https://i.redd.it/108.jpg",
+               "https://i.redd.it/540.jpg",
+               "https://i.redd.it/1080.jpg"],
+             "previewResolutionDetails":[
                {"url":"https://i.redd.it/108.jpg","width":108,"height":81},
                {"url":"https://i.redd.it/540.jpg","width":540,"height":405},
                {"url":"https://i.redd.it/1080.jpg","width":1080,"height":810}]}

@@ -1,5 +1,7 @@
 //! Small string/encoding helpers shared by the other modules.
 
+use serde_json::{json, Value};
+
 /// Percent-encode a string for use as a URL query/form component
 /// (application/x-www-form-urlencoded style, but spaces become `%20` so the
 /// result is also safe inside a query string).
@@ -190,6 +192,228 @@ pub fn looks_like_reddit_id(s: &str) -> bool {
     !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric())
 }
 
+/// URL with query/fragment stripped — for reliable suffix checks.
+pub fn strip_query(url: &str) -> &str {
+    let end = url.find(|c| c == '?' || c == '#').unwrap_or(url.len());
+    &url[..end]
+}
+
+fn lower_stripped(url: &str) -> String {
+    strip_query(url).to_ascii_lowercase()
+}
+
+pub fn is_video_file_url(url: &str) -> bool {
+    let u = lower_stripped(url);
+    u.ends_with(".mp4") || u.ends_with(".webm")
+}
+
+pub fn is_gif_url(url: &str) -> bool {
+    let u = lower_stripped(url);
+    u.ends_with(".gif") || u.ends_with(".gifv")
+}
+
+pub fn is_webm_url(url: &str) -> bool {
+    lower_stripped(url).ends_with(".webm")
+}
+
+/// Media kind for one viewer page: "video" | "gif" | "image".
+pub fn media_kind_for_url(url: &str) -> &'static str {
+    if is_video_file_url(url) {
+        "video"
+    } else if is_gif_url(url) {
+        "gif"
+    } else {
+        "image"
+    }
+}
+
+/// Sniffs the actual image format from leading bytes given as hex (the
+/// Kotlin shell sends the first 16 bytes; CDNs may transcode, so the URL
+/// extension is not trustworthy): "gif" | "jpeg" | "png" | "webp".
+pub fn sniff_image_mime_hex(hex: &str) -> Option<&'static str> {
+    let bytes = decode_hex(hex)?;
+    let b = |i: usize| bytes.get(i).copied();
+    if bytes.len() >= 3 && b(0) == Some(0x47) && b(1) == Some(0x49) && b(2) == Some(0x46) {
+        Some("gif")
+    } else if bytes.len() >= 3 && b(0) == Some(0xFF) && b(1) == Some(0xD8) && b(2) == Some(0xFF) {
+        Some("jpeg")
+    } else if bytes.len() >= 4
+        && b(0) == Some(0x89)
+        && b(1) == Some(0x50)
+        && b(2) == Some(0x4E)
+        && b(3) == Some(0x47)
+    {
+        Some("png")
+    } else if bytes.len() >= 12
+        && b(0) == Some(0x52)
+        && b(1) == Some(0x49)
+        && b(2) == Some(0x46)
+        && b(8) == Some(0x57)
+        && b(9) == Some(0x45)
+        && b(10) == Some(0x42)
+        && b(11) == Some(0x50)
+    {
+        Some("webp")
+    } else {
+        None
+    }
+}
+
+fn decode_hex(hex: &str) -> Option<Vec<u8>> {
+    let bytes = hex.as_bytes();
+    if bytes.len() % 2 != 0 {
+        return None;
+    }
+    let mut out = Vec::with_capacity(bytes.len() / 2);
+    let mut i = 0;
+    while i < bytes.len() {
+        out.push((hex_val(bytes[i])? << 4) | hex_val(bytes[i + 1])?);
+        i += 2;
+    }
+    Some(out)
+}
+
+/// Normalizes a subreddit combination like "pics + funny" or
+/// "r/pics+r/funny" to "pics+funny"; None when empty or any part is not
+/// a valid subreddit name (`[\w.]+` parts).
+pub fn normalize_subreddit_combo(input: &str) -> Option<String> {
+    let mut parts: Vec<&str> = Vec::new();
+    for part in input.split('+') {
+        let mut p = part.trim();
+        if let Some(rest) = p.strip_prefix("r/") {
+            p = rest;
+        }
+        if let Some(rest) = p.strip_prefix('/') {
+            p = rest;
+        }
+        if !p.is_empty() {
+            parts.push(p);
+        }
+    }
+    if parts.is_empty() {
+        return None;
+    }
+    let valid = |p: &str| {
+        p.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'.')
+    };
+    if !parts.iter().all(|p| valid(p)) {
+        return None;
+    }
+    Some(parts.join("+"))
+}
+
+/// Clamp a gallery page index into [0, total-1]; 0 when there are no pages.
+pub fn clamp_gallery_index(index: i64, total: i64) -> i64 {
+    if total <= 0 {
+        0
+    } else {
+        index.clamp(0, total - 1)
+    }
+}
+
+/// Gallery position badge, e.g. "[1/4]"; empty when there are no pages.
+pub fn gallery_indicator(index: i64, total: i64) -> String {
+    if total <= 0 {
+        String::new()
+    } else {
+        format!("[{}/{}]", clamp_gallery_index(index, total) + 1, total)
+    }
+}
+
+/// Aspect-preserved size fitting (max_w x max_h) for an (iw x ih) image.
+/// (0, 0) when any dimension is non-positive.
+pub fn inline_image_size(iw: i64, ih: i64, max_w: i64, max_h: i64) -> (i64, i64) {
+    if iw <= 0 || ih <= 0 || max_w <= 0 || max_h <= 0 {
+        return (0, 0);
+    }
+    let scale = (max_w as f64 / iw as f64).min(max_h as f64 / ih as f64);
+    let w = ((iw as f64 * scale) as i64).clamp(1, max_w);
+    let h = ((ih as f64 * scale) as i64).clamp(1, max_h);
+    (w, h)
+}
+
+/// Index of the next/previous depth-0 ("main") row relative to `from` in
+/// `depths` (depth per visible row, -1 for non-comment rows); -1 if none.
+pub fn adjacent_main_comment(depths: &[i64], from: i64, forward: bool) -> i64 {
+    if forward {
+        let mut i = (from + 1).max(0) as usize;
+        while i < depths.len() {
+            if depths[i] == 0 {
+                return i as i64;
+            }
+            i += 1;
+        }
+    } else if from > 0 {
+        let mut i = ((from - 1) as usize).min(depths.len().saturating_sub(1));
+        loop {
+            if depths.get(i) == Some(&0) {
+                return i as i64;
+            }
+            if i == 0 {
+                break;
+            }
+            i -= 1;
+        }
+    }
+    -1
+}
+
+/// Minimum items remaining after the last visible one that trigger a
+/// prefetch of the next page (see `should_load_next_page`).
+pub const PREFETCH_MIN_ITEMS: i64 = 30;
+
+/// Prefetch trigger for infinite scroll: load the next page when the
+/// items remaining after the last visible one drop to a threshold of at
+/// least PREFETCH_MIN_ITEMS / two screenfuls, whichever is larger.
+pub fn should_load_next_page(total: i64, last_visible: i64, visible_count: i64) -> bool {
+    if total <= 0 || last_visible < 0 {
+        return false;
+    }
+    let threshold = PREFETCH_MIN_ITEMS.max(visible_count * 2);
+    last_visible >= total - threshold
+}
+
+/// Resolve a font-scale preference value: the per-category raw value
+/// (stored as a float string, "-1" = use global), falling back to the
+/// global raw value, then to 1.0. Empty string means absent.
+pub fn resolve_font_scale(raw: &str, global_raw: &str) -> f32 {
+    fn parse(value: &str) -> Option<f32> {
+        let parsed: f32 = value.trim().parse().ok()?;
+        if parsed > 0.0 && parsed != -1.0 {
+            Some(parsed)
+        } else {
+            None
+        }
+    }
+    parse(raw).or_else(|| parse(global_raw)).unwrap_or(1.0)
+}
+
+/// Parses a `version.json` document for the self-update check: reports
+/// whether its versionCode beats `current_code`, plus the fields the
+/// update dialog shows.
+pub fn parse_version_json(text: &str, current_code: i64) -> Result<Value, String> {
+    let root: Value =
+        serde_json::from_str(text).map_err(|e| format!("invalid version JSON: {e}"))?;
+    let latest_code = root
+        .get("versionCode")
+        .and_then(|v| v.as_i64())
+        .unwrap_or(current_code);
+    let get_str = |key: &str| {
+        root.get(key)
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string()
+    };
+    Ok(json!({
+        "updateAvailable": latest_code > current_code,
+        "versionCode": latest_code,
+        "version": get_str("version"),
+        "apkUrl": get_str("apkUrl"),
+        "releaseNotes": get_str("releaseNotes"),
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -222,5 +446,125 @@ mod tests {
         assert_eq!(b64_encode(b"f"), "Zg==");
         assert_eq!(b64_encode(b"fo"), "Zm8=");
         assert_eq!(b64_encode(b"foo"), "Zm9v");
+    }
+
+    fn hex_of(bytes: &[u8]) -> String {
+        bytes.iter().map(|b| format!("{:02x}", b)).collect()
+    }
+
+    #[test]
+    fn media_kind_and_suffix_checks() {
+        assert_eq!(strip_query("https://x/a.jpg?w=1#f"), "https://x/a.jpg");
+        assert!(is_video_file_url("https://x/a.MP4?x=1"));
+        assert!(is_video_file_url("https://x/a.webm"));
+        assert!(!is_video_file_url("https://x/a.gif"));
+        assert!(is_gif_url("https://x/a.gif?width=736"));
+        assert!(is_gif_url("https://x/a.GIFV"));
+        assert!(!is_gif_url("https://x/a.jpg"));
+        assert!(is_webm_url("https://x/a.webm#t=1"));
+        assert_eq!(media_kind_for_url("https://x/a.mp4"), "video");
+        assert_eq!(media_kind_for_url("https://x/a.gif"), "gif");
+        assert_eq!(media_kind_for_url("https://x/a.png"), "image");
+    }
+
+    #[test]
+    fn sniff_mime_by_magic_bytes() {
+        assert_eq!(sniff_image_mime_hex(&hex_of(b"GIF89a")), Some("gif"));
+        assert_eq!(sniff_image_mime_hex(&hex_of(&[0xFF, 0xD8, 0xFF, 0xE0])), Some("jpeg"));
+        assert_eq!(sniff_image_mime_hex(&hex_of(&[0x89, 0x50, 0x4E, 0x47, 0x0D])), Some("png"));
+        assert_eq!(
+            sniff_image_mime_hex(&hex_of(b"RIFF\x00\x00\x00\x00WEBP")),
+            Some("webp")
+        );
+        assert_eq!(sniff_image_mime_hex(""), None);
+        assert_eq!(sniff_image_mime_hex(&hex_of(b"GI")), None);
+        assert_eq!(sniff_image_mime_hex(&hex_of(b"hello world!")), None);
+        assert_eq!(sniff_image_mime_hex(&hex_of(b"RIFF\x00\x00\x00\x00WAVE")), None);
+        assert_eq!(sniff_image_mime_hex("zz"), None);
+        assert_eq!(sniff_image_mime_hex("abc"), None);
+    }
+
+    #[test]
+    fn normalize_combo_cases() {
+        assert_eq!(normalize_subreddit_combo("pics+funny").as_deref(), Some("pics+funny"));
+        assert_eq!(normalize_subreddit_combo(" pics + funny ").as_deref(), Some("pics+funny"));
+        assert_eq!(normalize_subreddit_combo("r/pics+r/funny").as_deref(), Some("pics+funny"));
+        assert_eq!(normalize_subreddit_combo("pics").as_deref(), Some("pics"));
+        assert_eq!(normalize_subreddit_combo("a++b").as_deref(), Some("a+b"));
+        assert_eq!(normalize_subreddit_combo("AskReddit_2").as_deref(), Some("AskReddit_2"));
+        assert_eq!(normalize_subreddit_combo(""), None);
+        assert_eq!(normalize_subreddit_combo("   "), None);
+        assert_eq!(normalize_subreddit_combo("+"), None);
+        assert_eq!(normalize_subreddit_combo("bad name!"), None);
+        assert_eq!(normalize_subreddit_combo("pics+bad-name"), None);
+        assert_eq!(normalize_subreddit_combo("pics/funny"), None);
+    }
+
+    #[test]
+    fn gallery_clamp_and_indicator() {
+        assert_eq!(clamp_gallery_index(-5, 4), 0);
+        assert_eq!(clamp_gallery_index(2, 4), 2);
+        assert_eq!(clamp_gallery_index(99, 4), 3);
+        assert_eq!(clamp_gallery_index(3, 0), 0);
+        assert_eq!(gallery_indicator(0, 4), "[1/4]");
+        assert_eq!(gallery_indicator(9, 4), "[4/4]");
+        assert_eq!(gallery_indicator(0, 0), "");
+    }
+
+    #[test]
+    fn inline_image_fit_cases() {
+        assert_eq!(inline_image_size(1000, 4000, 1000, 1000), (250, 1000));
+        assert_eq!(inline_image_size(2000, 1000, 1000, 2000), (1000, 500));
+        assert_eq!(inline_image_size(1200, 1200, 1000, 600), (600, 600));
+        assert_eq!(inline_image_size(100, 50, 1000, 1000), (1000, 500));
+        assert_eq!(inline_image_size(0, 100, 1000, 1000), (0, 0));
+        assert_eq!(inline_image_size(100, 100, 0, 1000), (0, 0));
+    }
+
+    #[test]
+    fn adjacent_main_cases() {
+        let depths = [0, 1, 2, 1, 0, 1, -1, 0];
+        assert_eq!(adjacent_main_comment(&depths, 0, true), 4);
+        assert_eq!(adjacent_main_comment(&depths, 4, true), 7);
+        assert_eq!(adjacent_main_comment(&depths, 2, true), 4);
+        assert_eq!(adjacent_main_comment(&depths, -1, true), 0);
+        assert_eq!(adjacent_main_comment(&depths, 7, true), -1);
+        assert_eq!(adjacent_main_comment(&depths, 7, false), 4);
+        assert_eq!(adjacent_main_comment(&depths, 4, false), 0);
+        assert_eq!(adjacent_main_comment(&depths, 2, false), 0);
+        assert_eq!(adjacent_main_comment(&depths, 0, false), -1);
+        assert_eq!(adjacent_main_comment(&[], -1, true), -1);
+        assert_eq!(adjacent_main_comment(&[1, 2, -1], 0, true), -1);
+    }
+
+    #[test]
+    fn prefetch_and_font_scale_cases() {
+        assert!(!should_load_next_page(0, 0, 10));
+        assert!(!should_load_next_page(100, -1, 10));
+        assert!(!should_load_next_page(100, 60, 10));
+        assert!(should_load_next_page(100, 70, 10));
+        assert!(should_load_next_page(100, 69, 20));
+        assert!(!should_load_next_page(100, 59, 20));
+        assert_eq!(resolve_font_scale("1.25", "1.0"), 1.25);
+        assert_eq!(resolve_font_scale("-1", "1.1"), 1.1);
+        assert_eq!(resolve_font_scale("", ""), 1.0);
+        assert_eq!(resolve_font_scale("junk", "0"), 1.0);
+        assert_eq!(resolve_font_scale("0", "-1"), 1.0);
+    }
+
+    #[test]
+    fn version_json_parsing() {
+        let text = r#"{"version":"1.63-rust99","versionCode":999,"apkUrl":"https://x/y.apk","releaseNotes":"n"}"#;
+        let out = parse_version_json(text, 100).unwrap();
+        assert_eq!(out["updateAvailable"], true);
+        assert_eq!(out["versionCode"], 999);
+        assert_eq!(out["version"], "1.63-rust99");
+        assert_eq!(out["apkUrl"], "https://x/y.apk");
+        let same = parse_version_json(text, 999).unwrap();
+        assert_eq!(same["updateAvailable"], false);
+        let bare = parse_version_json("{}", 5).unwrap();
+        assert_eq!(bare["updateAvailable"], false);
+        assert_eq!(bare["version"], "");
+        assert!(parse_version_json("not json", 1).is_err());
     }
 }

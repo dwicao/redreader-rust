@@ -92,24 +92,22 @@ data class RustPost(
                 for (i in 0 until arr.length()) gallery.add(GalleryItem.fromJson(arr.getJSONObject(i)))
             }
             val resolutions = mutableListOf<String>()
-            val resolutionDetails = mutableListOf<PreviewResolution>()
             o.optJSONArray("previewResolutions")?.let { arr ->
+                for (i in 0 until arr.length()) resolutions.add(arr.optString(i))
+            }
+            val resolutionDetails = mutableListOf<PreviewResolution>()
+            o.optJSONArray("previewResolutionDetails")?.let { arr ->
                 for (i in 0 until arr.length()) {
-                    when (val item = arr.opt(i)) {
-                        is String -> resolutions.add(item)
-                        is JSONObject -> {
-                            val url = item.optString("url")
-                            if (url.isNotEmpty()) {
-                                resolutions.add(url)
-                                resolutionDetails.add(
-                                    PreviewResolution(
-                                        url = url,
-                                        width = item.optInt("width"),
-                                        height = item.optInt("height")
-                                    )
-                                )
-                            }
-                        }
+                    val item = arr.optJSONObject(i) ?: continue
+                    val url = item.optString("url")
+                    if (url.isNotEmpty()) {
+                        resolutionDetails.add(
+                            PreviewResolution(
+                                url = url,
+                                width = item.optInt("width"),
+                                height = item.optInt("height")
+                            )
+                        )
                     }
                 }
             }

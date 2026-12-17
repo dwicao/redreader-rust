@@ -42,6 +42,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import org.quantumbadger.redreader.activities.ImageViewActivity
 import java.io.File
@@ -63,11 +64,14 @@ object UiHelpers {
      * non-positive (caller keeps the placeholder bounds).
      */
     fun inlineImageSize(iw: Int, ih: Int, maxW: Int, maxH: Int): Pair<Int, Int>? {
-        if (iw <= 0 || ih <= 0 || maxW <= 0 || maxH <= 0) return null
-        val scale = minOf(maxW.toFloat() / iw, maxH.toFloat() / ih)
-        val w = (iw * scale).toInt().coerceIn(1, maxW)
-        val h = (ih * scale).toInt().coerceIn(1, maxH)
-        return Pair(w, h)
+        val r = RustCore.call(
+            "media.inline_image_size",
+            JSONObject()
+                .put("iw", iw).put("ih", ih).put("maxW", maxW).put("maxH", maxH)
+        )
+        val w = r.optInt("width")
+        val h = r.optInt("height")
+        return if (w > 0 && h > 0) Pair(w, h) else null
     }
 
     /** Resolves a theme color attribute (framework or RR custom attrs). */
@@ -84,16 +88,13 @@ object UiHelpers {
      * Null when there is none in that direction.
      */
     fun adjacentMainComment(depths: List<Int>, from: Int, forward: Boolean): Int? {
-        if (forward) {
-            for (i in (from + 1) until depths.size) {
-                if (depths[i] == 0) return i
-            }
-        } else {
-            for (i in (from - 1) downTo 0) {
-                if (depths[i] == 0) return i
-            }
-        }
-        return null
+        val arr = JSONArray()
+        depths.forEach { arr.put(it) }
+        val idx = RustCore.call(
+            "util.adjacent_main_comment",
+            JSONObject().put("depths", arr).put("from", from).put("forward", forward)
+        ).optInt("index", -1)
+        return idx.takeIf { it >= 0 }
     }
 
     /**
@@ -181,72 +182,63 @@ object UiHelpers {
             .show()
     }
 
+    // Pure helpers below delegate to the Rust core (util/media commands);
+    // their logic and tests live in rust/redreader-core/src/util.rs.
+
     /** URL with query/fragment stripped — for reliable suffix checks. */
     fun stripQuery(url: String): String =
-        url.substringBefore('?').substringBefore('#')
+        RustCore.callString("util.strip_query", JSONObject().put("url", url), "text")
 
-    fun isVideoFileUrl(url: String): Boolean {
-        val u = stripQuery(url).lowercase()
-        return u.endsWith(".mp4") || u.endsWith(".webm")
-    }
+    fun isVideoFileUrl(url: String): Boolean =
+        RustCore.call("media.is_video_url", JSONObject().put("url", url)).optBoolean("result")
 
-    fun isGifUrl(url: String): Boolean {
-        val u = stripQuery(url).lowercase()
-        return u.endsWith(".gif") || u.endsWith(".gifv")
-    }
+    fun isGifUrl(url: String): Boolean =
+        RustCore.call("media.is_gif_url", JSONObject().put("url", url)).optBoolean("result")
 
     fun isWebmUrl(url: String): Boolean =
-        stripQuery(url).lowercase().endsWith(".webm")
+        RustCore.call("media.is_webm_url", JSONObject().put("url", url)).optBoolean("result")
 
     /** Media kind for one viewer page: "video" | "gif" | "image". */
-    fun mediaKindForUrl(url: String): String = when {
-        isVideoFileUrl(url) -> "video"
-        isGifUrl(url) -> "gif"
-        else -> "image"
-    }
+    fun mediaKindForUrl(url: String): String =
+        RustCore.callString("media.kind_for_url", JSONObject().put("url", url), "kind")
 
     /**
      * Sniffs the actual image format from magic bytes (CDNs may transcode,
      * so the URL extension is not trustworthy): "gif" | "jpeg" | "png" |
-     * "webp", or null when unrecognized/short.
+     * "webp", or null when unrecognized/short. Only the first 16 bytes are
+     * sent to the Rust core (as hex) for sniffing.
      */
     fun sniffImageMime(bytes: ByteArray): String? {
-        fun b(i: Int) = bytes[i].toInt() and 0xFF
-        return when {
-            bytes.size >= 3 && b(0) == 0x47 && b(1) == 0x49 && b(2) == 0x46 -> "gif"
-            bytes.size >= 3 && b(0) == 0xFF && b(1) == 0xD8 && b(2) == 0xFF -> "jpeg"
-            bytes.size >= 4 && b(0) == 0x89 && b(1) == 0x50 && b(2) == 0x4E && b(3) == 0x47 -> "png"
-            bytes.size >= 12 && b(0) == 0x52 && b(1) == 0x49 && b(2) == 0x46 &&
-                b(8) == 0x57 && b(9) == 0x45 && b(10) == 0x42 && b(11) == 0x50 -> "webp"
-            else -> null
-        }
+        val hex = bytes.take(16).joinToString("") { "%02x".format(it) }
+        return RustCore.callString(
+            "media.sniff_mime", JSONObject().put("hex", hex), "mime"
+        ).takeIf { it.isNotEmpty() }
     }
-
-    private val SUBREDDIT_PART = Regex("[\\w.]+")
 
     /**
      * Normalizes a subreddit combination like "pics + funny" or
      * "r/pics+r/funny" to "pics+funny"; null when empty or any part is
      * not a valid subreddit name.
      */
-    fun normalizeSubredditCombo(input: String): String? {
-        val parts = input.split('+')
-            .map { it.trim().removePrefix("r/").removePrefix("/") }
-            .filter { it.isNotEmpty() }
-        if (parts.isEmpty()) return null
-        if (!parts.all { SUBREDDIT_PART.matches(it) }) return null
-        return parts.joinToString("+")
-    }
+    fun normalizeSubredditCombo(input: String): String? =
+        RustCore.callString(
+            "util.normalize_subreddit_combo", JSONObject().put("text", input), "combo"
+        ).takeIf { it.isNotEmpty() }
 
     /** Clamp a gallery page index into [0, total-1]; 0 when there are no pages. */
     fun clampGalleryIndex(index: Int, total: Int): Int =
-        if (total <= 0) 0 else index.coerceIn(0, total - 1)
+        RustCore.call(
+            "util.clamp_gallery_index",
+            JSONObject().put("index", index).put("total", total)
+        ).optInt("value")
 
     /** Gallery position badge, e.g. "[1/4]"; empty when there are no pages. */
-    fun galleryIndicator(index: Int, total: Int): String {
-        if (total <= 0) return ""
-        return "[${clampGalleryIndex(index, total) + 1}/$total]"
-    }
+    fun galleryIndicator(index: Int, total: Int): String =
+        RustCore.callString(
+            "util.gallery_indicator",
+            JSONObject().put("index", index).put("total", total),
+            "text"
+        )
 
     /** Direct image URLs of a gallery post, in order, empties dropped. */
     fun galleryUrls(post: RustPost): List<String> =
@@ -258,20 +250,10 @@ object UiHelpers {
      * them. Mirrors the Rust core derivation (the viewer works from page
      * URLs, including gallery pages). "" when there is no separate track.
      */
-    fun audioUrlForVideoUrl(url: String): String {
-        if (url.isEmpty()) return ""
-        val clean = stripQuery(url)
-        if (!clean.contains("://v.redd.it/")) return ""
-        val slash = clean.lastIndexOf('/')
-        if (slash < 0) return ""
-        val file = clean.substring(slash + 1).lowercase()
-        if (file.contains("audio")) return clean
-        return if (file.startsWith("dash_") && file.endsWith(".mp4")) {
-            clean.substring(0, slash + 1) + "DASH_audio.mp4"
-        } else {
-            ""
-        }
-    }
+    fun audioUrlForVideoUrl(url: String): String =
+        RustCore.callString(
+            "util.audio_url_for_video", JSONObject().put("url", url), "text"
+        )
 
     /**
      * Prefetch trigger for infinite scroll: load the next page when the
@@ -280,11 +262,14 @@ object UiHelpers {
      * larger — aggressive enough that scrolling never reaches a
      * not-yet-loaded (blank) end.
      */
-    fun shouldLoadNextPage(total: Int, lastVisible: Int, visibleCount: Int): Boolean {
-        if (total <= 0 || lastVisible < 0) return false
-        val threshold = maxOf(PREFETCH_MIN_ITEMS, visibleCount * 2)
-        return lastVisible >= total - threshold
-    }
+    fun shouldLoadNextPage(total: Int, lastVisible: Int, visibleCount: Int): Boolean =
+        RustCore.call(
+            "util.should_load_next_page",
+            JSONObject()
+                .put("total", total)
+                .put("lastVisible", lastVisible)
+                .put("visibleCount", visibleCount)
+        ).optBoolean("result")
 
     const val PREFETCH_MIN_ITEMS = 30
 
@@ -293,13 +278,11 @@ object UiHelpers {
      * (stored as a float string, "-1" = use global), falling back to the
      * global raw value, then to 1.0. Pure function for unit tests.
      */
-    fun resolveFontScale(raw: String?, globalRaw: String?): Float {
-        fun parse(value: String?): Float? {
-            val parsed = value?.trim()?.toFloatOrNull() ?: return null
-            return if (parsed > 0f && parsed != -1f) parsed else null
-        }
-        return parse(raw) ?: parse(globalRaw) ?: 1f
-    }
+    fun resolveFontScale(raw: String?, globalRaw: String?): Float =
+        RustCore.call(
+            "util.resolve_font_scale",
+            JSONObject().put("raw", raw ?: "").put("globalRaw", globalRaw ?: "")
+        ).optDouble("value", 1.0).toFloat()
 
     fun copyToClipboard(context: Context, label: String, text: String) {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
