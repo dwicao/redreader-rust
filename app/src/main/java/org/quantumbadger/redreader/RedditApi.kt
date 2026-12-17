@@ -206,10 +206,37 @@ object RedditApi {
         listingArgs: JSONObject,
         fresh: Boolean = false
     ): Pair<List<RustPost>, String> {
+        // Combined feeds fetch each subreddit separately and merge in
+        // Rust: the single /r/a+b/…json endpoint answers HTML errors in
+        // some environments, and one bogus subreddit must not sink the
+        // whole feed.
+        if (listingArgs.optString("kind") == "combination") {
+            return fetchCombinedListing(context, listingArgs, fresh)
+        }
         val path = listingPath(listingArgs)
         val raw = getJsonText(context, path, fresh)
-        val out = RustCore.call("reddit.parse_listing", JSONObject().put("json", raw))
+        val out = parseListingOrLog(raw, path, context)
         val items: JSONArray = out.optJSONArray("items") ?: JSONArray()
+        return applyPostFilter(context, items) to out.optString("after")
+    }
+
+    /** Parse a listing response; on failure log path + body head and
+     *  evict the cached body so a poisoned entry cannot wedge a feed. */
+    private fun parseListingOrLog(raw: String, path: String, context: Context): JSONObject {
+        return try {
+            RustCore.call("reddit.parse_listing", JSONObject().put("json", raw))
+        } catch (e: Exception) {
+            CrashLog.log(
+                "RedditApi",
+                "listing parse failed path=$path error=${e.message} " +
+                    "bodyStart=${raw.take(200).replace("\n", " ")}"
+            )
+            DiskCache.delete(context, API_BASE + path)
+            throw e
+        }
+    }
+
+    private fun applyPostFilter(context: Context, items: JSONArray): List<RustPost> {
         val settings = RustCore.call(
             "api.filter_settings",
             JSONObject()
@@ -227,7 +254,80 @@ object RedditApi {
             val item = kept.optJSONObject(i) ?: continue
             if (item.optString("kind") == "post") posts.add(RustPost.fromJson(item))
         }
-        return posts to out.optString("after")
+        return posts
+    }
+
+    /** One page of a combined feed: fetch each subreddit's page (its own
+     *  cursor ride along in the combined `after` string), merge+dedupe
+     *  in Rust, then apply the usual post filter. A failing subreddit is
+     *  skipped this page (logged); only all-fail surfaces an error. */
+    private fun fetchCombinedListing(
+        context: Context,
+        listingArgs: JSONObject,
+        fresh: Boolean
+    ): Pair<List<RustPost>, String> {
+        val subs = listingArgs.optString("subreddit")
+            .split('+').map { it.trim() }.filter { it.isNotEmpty() }.take(10)
+        if (subs.isEmpty()) return emptyList<RustPost>() to ""
+        val sort = listingArgs.optString("sort")
+        val timeFilter = listingArgs.optString("timeFilter")
+        val limit = listingArgs.optInt("limit", 25)
+        val cursorsArr = RustCore.call(
+            "util.combination_cursors",
+            JSONObject()
+                .put("after", listingArgs.optString("after"))
+                .put("count", subs.size)
+        ).optJSONArray("cursors") ?: JSONArray()
+        val cursors = List(subs.size) { cursorsArr.optString(it) }
+        val allItems = JSONArray()
+        val nextCursors = mutableListOf<String>()
+        var successes = 0
+        var firstError: Exception? = null
+        for ((index, sub) in subs.withIndex()) {
+            val cursor = cursors[index]
+            if (cursor == "-") {
+                nextCursors += "-"
+                continue
+            }
+            val subArgs = JSONObject()
+                .put("kind", "subreddit")
+                .put("subreddit", sub)
+                .put("sort", sort)
+                .put("timeFilter", timeFilter)
+                .put("after", cursor)
+                .put("limit", limit)
+            try {
+                val path = listingPath(subArgs)
+                val raw = getJsonText(context, path, fresh)
+                val out = parseListingOrLog(raw, path, context)
+                val items = out.optJSONArray("items") ?: JSONArray()
+                for (j in 0 until items.length()) {
+                    items.optJSONObject(j)?.let { allItems.put(it) }
+                }
+                nextCursors += out.optString("after").ifEmpty { "-" }
+                successes++
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                CrashLog.log("RedditApi", "combination sub r/$sub failed cursor=$cursor", e)
+                if (firstError == null) firstError = e
+                nextCursors += cursor
+            }
+        }
+        if (successes == 0) {
+            throw firstError ?: IllegalStateException("All subreddits in the combination failed")
+        }
+        val merged = RustCore.call(
+            "reddit.merge_combined",
+            JSONObject().put("items", allItems).put("sort", sort)
+        ).optJSONArray("items") ?: JSONArray()
+        val posts = applyPostFilter(context, merged)
+        val nextAfter = if (nextCursors.all { it == "-" }) "" else RustCore.callString(
+            "util.encode_combination_cursors",
+            JSONObject().put("cursors", JSONArray(nextCursors)),
+            "text"
+        )
+        return posts to nextAfter
     }
 
     fun fetchComments(

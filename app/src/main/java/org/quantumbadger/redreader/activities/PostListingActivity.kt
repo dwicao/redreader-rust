@@ -61,8 +61,11 @@ class PostListingActivity : ListingActivity() {
         "user_downvoted" -> "Downvoted (u/$username)"
         "search" -> "Search: $query"
         "saved" -> "Saved posts"
+        "local_saved" -> "Saved posts (local)"
         else -> "RedReader"
     }
+
+    override fun isLocalSavedMode(): Boolean = mode == "local_saved"
 
     override fun buildListingArgs(after: String, count: Int): JSONObject =
         RustCore.call(
@@ -81,7 +84,7 @@ class PostListingActivity : ListingActivity() {
         ).optJSONObject("args") ?: JSONObject()
 
     override fun sortMenuEnabled(): Boolean =
-        mode !in listOf("user_comments", "saved")
+        mode !in listOf("user_comments", "saved", "local_saved")
 
     override fun onListingMenu(menu: Menu) {
         if (subreddit.isNotEmpty() && mode in listOf("subreddit", "combination")) {
@@ -162,6 +165,8 @@ class PostListingActivity : ListingActivity() {
             .putExtra(EXTRA_SORT, sort)
 
         fun savedIntent(context: Context): Intent = baseIntent(context, "saved")
+
+        fun localSavedIntent(context: Context): Intent = baseIntent(context, "local_saved")
 
         private fun baseIntent(context: Context, mode: String): Intent =
             Intent(context, PostListingActivity::class.java).putExtra(EXTRA_MODE, mode)

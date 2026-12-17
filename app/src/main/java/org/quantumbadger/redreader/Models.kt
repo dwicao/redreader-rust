@@ -93,6 +93,75 @@ data class RustPost(
             else -> ""
         }
 
+    /** Serialize back to the normalized JSON shape [fromJson] reads
+     *  (locally saved posts; `isRead` rides along for fidelity). */
+    fun toJson(): JSONObject {
+        val resolutions = JSONArray()
+        previewResolutions.forEach { resolutions.put(it) }
+        val details = JSONArray()
+        previewResolutionDetails.forEach {
+            details.put(JSONObject().put("url", it.url).put("width", it.width).put("height", it.height))
+        }
+        val gallery = JSONArray()
+        galleryItems.forEach {
+            gallery.put(
+                JSONObject()
+                    .put("mediaId", it.mediaId)
+                    .put("caption", it.caption)
+                    .put("outboundUrl", it.outboundUrl)
+                    .put("url", it.url)
+                    .put("width", it.width)
+                    .put("height", it.height)
+            )
+        }
+        return JSONObject()
+            .put("kind", "post")
+            .put("id", id)
+            .put("name", name)
+            .put("title", title)
+            .put("author", author)
+            .put("subreddit", subreddit)
+            .put("domain", domain)
+            .put("url", url)
+            .put("findUrl", findUrl)
+            .put("permalink", permalink)
+            .put("selftext", selftext)
+            .put("selftextHtml", selftextHtml)
+            .put("selftextPlain", selftextPlain)
+            .put("fullImageUrl", fullImageUrl)
+            .put("numComments", numComments)
+            .put("score", score)
+            .put("upvoteRatio", upvoteRatio)
+            .put("createdUtc", createdUtc)
+            .put("over18", over18)
+            .put("spoiler", spoiler)
+            .put("stickied", stickied)
+            .put("archived", archived)
+            .put("hidden", hidden)
+            .put("saved", saved)
+            .put("clicked", clicked)
+            .put("isSelf", isSelf)
+            .put("isVideo", isVideo)
+            .put("postHint", postHint)
+            .put("likes", likes)
+            .put("editedUtc", editedUtc)
+            .put("linkFlairText", linkFlairText)
+            .put("authorFlairText", authorFlairText)
+            .put("thumbnail", thumbnail)
+            .put("thumbnailRaw", thumbnail)
+            .put("previewSource", previewSource)
+            .put("previewResolutions", resolutions)
+            .put("previewResolutionDetails", details)
+            .put("mediaVideoUrl", mediaVideoUrl)
+            .put("mediaAudioUrl", mediaAudioUrl)
+            .put("mediaDashUrl", mediaDashUrl)
+            .put("galleryItems", gallery)
+            .put("distinguished", distinguished)
+            .put("suggestedSort", suggestedSort)
+            .put("removedByCategory", removedByCategory)
+            .put("isRead", isRead)
+    }
+
     companion object {
         fun fromJson(o: JSONObject): RustPost {
             val gallery = mutableListOf<GalleryItem>()
@@ -160,7 +229,8 @@ data class RustPost(
                 galleryItems = gallery,
                 distinguished = o.optString("distinguished"),
                 suggestedSort = o.optString("suggestedSort"),
-                removedByCategory = o.optString("removedByCategory")
+                removedByCategory = o.optString("removedByCategory"),
+                isRead = o.optBoolean("isRead", false)
             )
         }
     }

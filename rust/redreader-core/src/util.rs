@@ -414,17 +414,83 @@ pub fn adjacent_main_comment(depths: &[i64], from: i64, forward: bool) -> i64 {
 
 /// Minimum items remaining after the last visible one that trigger a
 /// prefetch of the next page (see `should_load_next_page`).
-pub const PREFETCH_MIN_ITEMS: i64 = 30;
+pub const PREFETCH_MIN_ITEMS: i64 = 60;
 
 /// Prefetch trigger for infinite scroll: load the next page when the
 /// items remaining after the last visible one drop to a threshold of at
-/// least PREFETCH_MIN_ITEMS / two screenfuls, whichever is larger.
+/// least PREFETCH_MIN_ITEMS / three screenfuls, whichever is larger.
+/// Deliberately aggressive so a fast fling never outruns the request
+/// and the next screenful is already rendering.
 pub fn should_load_next_page(total: i64, last_visible: i64, visible_count: i64) -> bool {
     if total <= 0 || last_visible < 0 {
         return false;
     }
-    let threshold = PREFETCH_MIN_ITEMS.max(visible_count * 2);
+    let threshold = PREFETCH_MIN_ITEMS.max(visible_count * 3);
     last_visible >= total - threshold
+}
+
+/// Decode per-subreddit cursors for a combined (multi-subreddit) feed
+/// from the opaque `after` string: `a|-|b` style, `-` = exhausted,
+/// missing entries pad to fresh (""). Truncates to `count`.
+pub fn combination_cursors(after: &str, count: usize) -> Vec<String> {
+    let mut v: Vec<String> = if after.is_empty() {
+        Vec::new()
+    } else {
+        after.split('|').map(|s| s.to_string()).collect()
+    };
+    v.resize(count, String::new());
+    v.truncate(count);
+    v
+}
+
+/// Inverse of `combination_cursors`: exhaustive cursors become `-`.
+pub fn encode_combination_cursors(cursors: &[String]) -> String {
+    cursors
+        .iter()
+        .map(|c| if c.is_empty() { "-" } else { c.as_str() })
+        .collect::<Vec<_>>()
+        .join("|")
+}
+
+/// Merge per-subreddit normalized post items into one combined feed:
+/// dedupe by fullname (first wins), then sort — top/controversial by
+/// score desc, everything else (hot/new/best/rising) by createdUtc
+/// desc, name asc as deterministic tie-break.
+pub fn merge_combined_posts(items: &[Value], sort: &str) -> Vec<Value> {
+    let by_score = matches!(sort, "top" | "controversial");
+    let num = |v: &Value, key: &str| -> f64 {
+        v.get(key)
+            .and_then(|x| x.as_f64().or_else(|| x.as_i64().map(|i| i as f64)))
+            .unwrap_or(0.0)
+    };
+    let mut seen = std::collections::HashSet::new();
+    let mut out: Vec<Value> = Vec::new();
+    for item in items {
+        let name = item.get("name").and_then(|x| x.as_str()).unwrap_or("").to_string();
+        let id = item.get("id").and_then(|x| x.as_str()).unwrap_or("").to_string();
+        let key = if !name.is_empty() {
+            name
+        } else if !id.is_empty() {
+            format!("id:{id}")
+        } else {
+            continue;
+        };
+        if seen.insert(key) {
+            out.push(item.clone());
+        }
+    }
+    out.sort_by(|a, b| {
+        let ka = if by_score { num(a, "score") } else { num(a, "createdUtc") };
+        let kb = if by_score { num(b, "score") } else { num(b, "createdUtc") };
+        kb.partial_cmp(&ka)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then_with(|| {
+                let na = a.get("name").and_then(|x| x.as_str()).unwrap_or("");
+                let nb = b.get("name").and_then(|x| x.as_str()).unwrap_or("");
+                na.cmp(nb)
+            })
+    });
+    out
 }
 
 /// Resolve a font-scale preference value: the per-category raw value
@@ -730,7 +796,7 @@ pub fn chain_gate(
     if loading || !has_after {
         return (false, chain_count);
     }
-    if from_chain && chain_count >= 5 {
+    if from_chain && chain_count >= 12 {
         return (false, chain_count);
     }
     if total <= 0 {
@@ -943,14 +1009,47 @@ mod tests {
     fn prefetch_and_font_scale_cases() {
         assert!(!should_load_next_page(0, 0, 10));
         assert!(!should_load_next_page(100, -1, 10));
-        assert!(!should_load_next_page(100, 60, 10));
+        // Aggressive prefetch: threshold = max(60, visible*3).
+        assert!(should_load_next_page(100, 60, 10));
         assert!(should_load_next_page(100, 70, 10));
         assert!(should_load_next_page(100, 69, 20));
-        assert!(!should_load_next_page(100, 59, 20));
+        assert!(should_load_next_page(100, 59, 20));
+        assert!(!should_load_next_page(100, 39, 20));
+        assert!(!should_load_next_page(100, 35, 10));
         assert_eq!(resolve_font_scale("1.25", "1.0"), 1.25);
         assert_eq!(resolve_font_scale("-1", "1.1"), 1.1);
         assert_eq!(resolve_font_scale("", ""), 1.0);
         assert_eq!(resolve_font_scale("junk", "0"), 1.0);
+    }
+
+    #[test]
+    fn combined_merge_and_cursors() {
+        // Cursor round-trip: pad fresh, truncate extras, '-' = exhausted.
+        assert_eq!(combination_cursors("", 3), vec!["", "", ""]);
+        assert_eq!(combination_cursors("t3_a|-|t3_c", 3), vec!["t3_a", "-", "t3_c"]);
+        assert_eq!(combination_cursors("t3_a|t3_b|t3_c|t3_d", 2), vec!["t3_a", "t3_b"]);
+        assert_eq!(
+            encode_combination_cursors(&["t3_a".into(), "".into(), "t3_c".into()]),
+            "t3_a|-|t3_c"
+        );
+
+        let items = vec![
+            json!({"name": "t3_1", "id": "1", "createdUtc": 100.0, "score": 5}),
+            json!({"name": "t3_2", "id": "2", "createdUtc": 300.0, "score": 50}),
+            // Cross-posted duplicate fullname: first wins.
+            json!({"name": "t3_1", "id": "1", "createdUtc": 100.0, "score": 5}),
+            json!({"name": "t3_3", "id": "3", "createdUtc": 200.0, "score": 500}),
+            // No name/id: dropped.
+            json!({"createdUtc": 999.0, "score": 999}),
+        ];
+        let names = |v: &[Value]| {
+            v.iter()
+                .map(|x| x["name"].as_str().unwrap_or("").to_string())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(names(&merge_combined_posts(&items, "new")), ["t3_2", "t3_3", "t3_1"]);
+        assert_eq!(names(&merge_combined_posts(&items, "hot")), ["t3_2", "t3_3", "t3_1"]);
+        assert_eq!(names(&merge_combined_posts(&items, "top")), ["t3_3", "t3_2", "t3_1"]);
         assert_eq!(resolve_font_scale("0", "-1"), 1.0);
     }
 
@@ -1095,7 +1194,7 @@ mod tests {
         // Chain gate: guards first, then the prefetch threshold.
         assert_eq!(chain_gate(true, true, false, 0, 100, 90, 10), (false, 0));
         assert_eq!(chain_gate(false, false, false, 0, 100, 90, 10), (false, 0));
-        assert_eq!(chain_gate(false, true, true, 5, 100, 90, 10), (false, 5));
+        assert_eq!(chain_gate(false, true, true, 12, 100, 90, 10), (false, 12));
         assert_eq!(chain_gate(false, true, false, 0, 0, 0, 0), (false, 0));
         assert_eq!(chain_gate(false, true, false, 0, 100, 10, 10), (false, 0));
         assert_eq!(chain_gate(false, true, false, 0, 100, 90, 10), (true, 0));

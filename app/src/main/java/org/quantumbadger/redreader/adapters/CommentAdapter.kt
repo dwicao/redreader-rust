@@ -385,6 +385,9 @@ class CommentAdapter(private val callbacks: Callbacks) :
         }
 
         holder.header.setOnClickListener { toggleCollapse(comment) }
+        // Tapping the comment text itself also collapses/expands (link
+        // and inline-image spans still consume their own taps first).
+        holder.body.setOnClickListener { toggleCollapse(comment) }
         // Body text also opens the menu on long-press: with
         // LinkMovementMethod the TextView consumes touches, so the
         // root listener alone never fired over the comment text.

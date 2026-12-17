@@ -45,6 +45,11 @@ object DiskCache {
         }
     }
 
+    /** Deletes a single entry (e.g. a poisoned non-listing body). */
+    fun delete(context: Context, url: String) {
+        runCatching { File(dir(context), keyFor(url, currentAccount())).delete() }
+    }
+
     fun clear(context: Context) {
         dir(context).listFiles()?.forEach { runCatching { it.delete() } }
     }

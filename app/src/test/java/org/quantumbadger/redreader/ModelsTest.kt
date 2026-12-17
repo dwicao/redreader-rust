@@ -68,6 +68,46 @@ class ModelsTest {
     }
 
     @Test
+    fun postToJsonRoundTripsForLocalSaves() {
+        val json = JSONObject(
+            """
+            {"kind":"post","id":"p9","name":"t3_p9","title":"Saved title","author":"u",
+             "subreddit":"android","domain":"i.redd.it","url":"https://i.redd.it/x.jpg",
+             "findUrl":"https://i.redd.it/x.jpg","permalink":"/r/android/comments/p9",
+             "selftext":"body text","selftextPlain":"body text",
+             "fullImageUrl":"https://i.redd.it/full.jpg",
+             "numComments":12,"score":345,"createdUtc":1700000000.0,"over18":false,
+             "likes":"up","thumbnail":"https://i.redd.it/t.jpg",
+             "previewSource":"https://i.redd.it/full.jpg",
+             "previewResolutions":["https://i.redd.it/108.jpg"],
+             "previewResolutionDetails":[{"url":"https://i.redd.it/108.jpg","width":108,"height":81}],
+             "mediaVideoUrl":"https://v.redd.it/x/DASH_720.mp4",
+             "mediaAudioUrl":"https://v.redd.it/x/DASH_audio.mp4",
+             "mediaDashUrl":"https://v.redd.it/x/DASHPlaylist.mpd",
+             "galleryItems":[{"mediaId":"m1","caption":"c","outboundUrl":"",
+               "url":"https://i.redd.it/g.jpg","width":800,"height":600}],
+             "saved":true,"isRead":true}
+            """.trimIndent()
+        )
+        val post = RustPost.fromJson(json)
+        val restored = RustPost.fromJson(post.toJson())
+        assertEquals("t3_p9", restored.name)
+        assertEquals("Saved title", restored.title)
+        assertEquals(345L, restored.score)
+        assertEquals(12, restored.numComments)
+        assertEquals("https://i.redd.it/full.jpg", restored.fullImageUrl)
+        assertEquals("body text", restored.selftextPlain)
+        assertEquals("https://v.redd.it/x/DASH_720.mp4", restored.mediaVideoUrl)
+        assertEquals("https://v.redd.it/x/DASH_audio.mp4", restored.mediaAudioUrl)
+        assertEquals(1, restored.galleryItems.size)
+        assertEquals(800, restored.galleryItems[0].width)
+        assertEquals(108, restored.previewResolutionDetails[0].width)
+        assertTrue(restored.saved)
+        assertTrue(restored.isRead)
+        assertEquals("https://i.redd.it/full.jpg", restored.displayImageUrl)
+    }
+
+    @Test
     fun displayImageFallsBackToThumbnailLast() {
         val json = JSONObject(
             """

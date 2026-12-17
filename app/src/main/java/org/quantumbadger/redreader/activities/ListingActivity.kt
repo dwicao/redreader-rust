@@ -136,6 +136,14 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
                 if (dy != 0) chainFetchCount = 0
                 maybeLoadNextPage(recyclerView)
             }
+
+            override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
+                // Re-check when scrolling settles, in case a page finished
+                // loading while the list was already within the threshold.
+                if (newState == RecyclerView.SCROLL_STATE_IDLE) {
+                    maybeLoadNextPage(recyclerView)
+                }
+            }
         })
         UiHelpers.attachToolbarHideOnScroll(toolbar, list)
 
@@ -270,6 +278,10 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
                 if (useCommentsAdapter()) {
                     val parsed = RedditApi.fetchListing(this, args, fresh)
                     parsed.after to parsed.commentRows
+                } else if (isLocalSavedMode()) {
+                    val local = Prefs.localSavedPosts()
+                    applyReadFlags(local)
+                    "" to local
                 } else {
                     val (pagePosts, nextAfter) = RedditApi.fetchPostListing(this, args, fresh)
                     applyReadFlags(pagePosts)
@@ -625,8 +637,10 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
         )
     }
 
+    /** Local-saved listing mode (logged-out Saved posts); see PostListingActivity. */
+    protected open fun isLocalSavedMode(): Boolean = false
+
     protected fun toggleSave(post: RustPost) {
-        if (!requireLogin()) return
         val unsave = post.saved
         val index = posts.indexOf(post)
         val updated = post.copy(saved = !unsave)
@@ -636,11 +650,18 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
             postAdapter.posts = posts
             postAdapter.notifyItemChanged(index)
         }
-        apiCall(
-            block = { RedditApi.save(this, post.name, unsave); Unit },
-            ui = { UiHelpers.toast(this, if (unsave) "Unsaved" else "Saved") },
-            onError = { e -> UiHelpers.toast(this, e.message ?: "Save failed") }
-        )
+        // Always mirror locally so Saved works without an account;
+        // the Reddit API call only happens when logged in.
+        Prefs.setLocalSavedPost(updated, !unsave)
+        if (AccountManager.isLoggedIn()) {
+            apiCall(
+                block = { RedditApi.save(this, post.name, unsave); Unit },
+                ui = { UiHelpers.toast(this, if (unsave) "Unsaved" else "Saved") },
+                onError = { e -> UiHelpers.toast(this, e.message ?: "Save failed") }
+            )
+        } else {
+            UiHelpers.toast(this, if (unsave) "Removed from local saves" else "Saved locally")
+        }
     }
 
     protected fun hidePost(post: RustPost) {

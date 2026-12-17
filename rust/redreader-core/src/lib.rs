@@ -58,6 +58,32 @@ pub fn dispatch(method: &str, args: &Value) -> Result<Value, String> {
                 .map_err(|e| format!("invalid listing JSON: {e}"))?;
             Ok(models::parse_listing(&root))
         }
+        "reddit.merge_combined" => {
+            let items = args
+                .get("items")
+                .and_then(|v| v.as_array())
+                .cloned()
+                .unwrap_or_default();
+            let sort = args.get("sort").and_then(|v| v.as_str()).unwrap_or("");
+            Ok(json!({"items": util::merge_combined_posts(&items, sort)}))
+        }
+        "util.combination_cursors" => {
+            let after = args.get("after").and_then(|v| v.as_str()).unwrap_or("");
+            let count = arg_i64_default(args, "count", 0).max(0) as usize;
+            Ok(json!({"cursors": util::combination_cursors(after, count)}))
+        }
+        "util.encode_combination_cursors" => {
+            let cursors: Vec<String> = args
+                .get("cursors")
+                .and_then(|v| v.as_array())
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|x| x.as_str().map(|s| s.to_string()))
+                        .collect()
+                })
+                .unwrap_or_default();
+            Ok(json!({"text": util::encode_combination_cursors(&cursors)}))
+        }
         "reddit.parse_comments" => {
             let text = arg_str(args, "json")?;
             let root: Value = serde_json::from_str(&text)

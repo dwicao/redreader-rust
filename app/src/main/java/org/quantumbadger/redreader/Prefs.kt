@@ -39,6 +39,7 @@ object Prefs {
     private const val KEY_FAVOURITE_SUBS = "rr_rust_favourite_subreddits"
     private const val KEY_CUSTOM_SUBS = "rr_rust_custom_subreddits"
     private const val KEY_HIDDEN_POSTS = "rr_rust_hidden_post_ids"
+    private const val KEY_LOCAL_SAVED_POSTS = "rr_rust_local_saved_posts"
     private const val KEY_READ_POSTS = "rr_rust_read_post_ids"
     private const val KEY_NOTIFICATIONS = "rr_rust_message_notifications"
 
@@ -280,6 +281,32 @@ object Prefs {
             "text"
         )
         prefs.edit().putString(KEY_HIDDEN_POSTS, next).apply()
+    }
+
+    // --- local saves (work without an account; mirrored when logged in) ---
+
+    /** Locally saved posts, most recent first (snapshot JSON per post). */
+    fun localSavedPosts(): List<RustPost> {
+        val raw = prefs.getString(KEY_LOCAL_SAVED_POSTS, "") ?: ""
+        if (raw.isEmpty()) return emptyList()
+        val arr = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()
+        val out = mutableListOf<RustPost>()
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            runCatching { out.add(RustPost.fromJson(obj)) }
+        }
+        return out.map { post ->
+            if (post.saved) post else post.copy(saved = true).also { it.isRead = post.isRead }
+        }
+    }
+
+    /** Adds/removes [post] from the local saves (cap 200, newest first). */
+    fun setLocalSavedPost(post: RustPost, saved: Boolean) {
+        val current = localSavedPosts().filter { it.name != post.name }.toMutableList()
+        if (saved) current.add(0, post.copy(saved = true))
+        val arr = JSONArray()
+        current.take(200).forEach { arr.put(it.toJson()) }
+        prefs.edit().putString(KEY_LOCAL_SAVED_POSTS, arr.toString()).apply()
     }
 
     fun readPostIds(): Set<String> =

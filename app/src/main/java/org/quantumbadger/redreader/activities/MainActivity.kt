@@ -2,14 +2,28 @@ package org.quantumbadger.redreader.activities
 
 import android.content.Intent
 import android.os.Bundle
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.Menu
 import android.view.MenuItem
+import android.view.View
+import android.widget.ArrayAdapter
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ListView
 import androidx.appcompat.app.AlertDialog
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import org.quantumbadger.redreader.AccountManager
+import org.quantumbadger.redreader.CrashLog
 import org.quantumbadger.redreader.Prefs
+import org.quantumbadger.redreader.RedditApi
 import org.quantumbadger.redreader.R
 import org.quantumbadger.redreader.RustCore
 import org.quantumbadger.redreader.UpdateChecker
@@ -106,8 +120,11 @@ class MainActivity : ListingActivity() {
             }
             MENU_SEARCH_POSTS -> { showSearchPostsDialog(); true }
             MENU_SAVED -> {
-                if (requireLogin()) {
+                if (AccountManager.isLoggedIn()) {
                     startActivity(PostListingActivity.savedIntent(this))
+                } else {
+                    // Logged out: locally saved posts (no account needed).
+                    startActivity(PostListingActivity.localSavedIntent(this))
                 }
                 true
             }
@@ -156,18 +173,90 @@ class MainActivity : ListingActivity() {
     }
 
     private fun showGoToSubredditDialog() {
+        fun normalizeName(raw: String): String = raw.trim()
+            .removePrefix("r/")
+            .removePrefix("/")
+            .substringBefore("/")
+            .trim()
+
         val input = EditText(this).apply { hint = "Subreddit name (e.g. android)" }
-        AlertDialog.Builder(this)
+        val suggestions = mutableListOf<String>()
+        val adapter = ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, suggestions)
+        val listView = ListView(this).apply {
+            this.adapter = adapter
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                (280 * resources.displayMetrics.density).toInt()
+            )
+        }
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(48, 24, 48, 0)
+            addView(input)
+            addView(listView)
+        }
+        var dialog: AlertDialog? = null
+        fun showSuggestions(names: List<String>) {
+            suggestions.clear()
+            // Favourites first while the field is still empty.
+            val merged = (names + Prefs.favouriteSubreddits()).distinct().take(8)
+            suggestions.addAll(merged.map { "r/$it" })
+            adapter.notifyDataSetChanged()
+            listView.visibility = if (merged.isEmpty()) View.GONE else View.VISIBLE
+        }
+        showSuggestions(emptyList())
+        listView.setOnItemClickListener { _, _, position, _ ->
+            val name = normalizeName(suggestions.getOrNull(position) ?: "")
+            if (name.isNotEmpty()) {
+                switchFeed("subreddit", name)
+                dialog?.dismiss()
+            }
+        }
+        var searchJob: Job? = null
+        input.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                searchJob?.cancel()
+                val query = normalizeName(s?.toString() ?: "")
+                if (query.length < 2) {
+                    showSuggestions(emptyList())
+                    return
+                }
+                // Debounced live suggestions: one request per pause in
+                // typing, superseded searches are cancelled.
+                searchJob = lifecycleScope.launch {
+                    delay(300)
+                    try {
+                        val args = JSONObject()
+                            .put("kind", "search_subreddits")
+                            .put("query", query)
+                        val parsed = withContext(Dispatchers.IO) {
+                            RedditApi.fetchListing(this@MainActivity, args, fresh = true)
+                        }
+                        val names = parsed.subreddits.map { it.displayName }
+                            .filter { it.isNotEmpty() }
+                        showSuggestions(names)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        CrashLog.log("MainActivity", "subreddit suggestions failed q=$query", e)
+                        showSuggestions(emptyList())
+                    }
+                }
+            }
+        })
+        dialog = AlertDialog.Builder(this)
             .setTitle("Go to subreddit")
-            .setView(input)
+            .setView(layout)
             .setPositiveButton("Open") { _, _ ->
-                val name = input.text.toString().trim()
-                    .removePrefix("r/").removePrefix("/")
-                    .substringBefore("/")
+                val name = normalizeName(input.text.toString())
                 if (name.isNotEmpty()) switchFeed("subreddit", name)
             }
             .setNegativeButton(android.R.string.cancel, null)
-            .show()
+            .create()
+        dialog.show()
     }
 
     private fun showCustomSubredditsDialog() {
