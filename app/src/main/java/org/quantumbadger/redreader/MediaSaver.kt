@@ -5,7 +5,6 @@ import android.content.Context
 import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
-import android.os.Environment
 import android.provider.MediaStore
 import java.io.File
 import java.io.FileOutputStream
@@ -62,13 +61,27 @@ object MediaSaver {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             saveViaMediaStore(context, displayName, mime, isVideo, input)
         } else {
-            @Suppress("DEPRECATION")
-            val dirType = if (isVideo) Environment.DIRECTORY_MOVIES else Environment.DIRECTORY_PICTURES
-            @Suppress("DEPRECATION")
-            val base = Environment.getExternalPublicDirectory(dirType)
-            val dir = File(base, "RedReader").apply { mkdirs() }
+            // Pre-Q: write into the public Pictures/Movies tree (located via
+            // the app-specific external dir's ancestors — the classic
+            // getExternalPublicDirectory is gone from newer SDK stubs),
+            // register with MediaStore, and scan so the gallery sees it.
+            val extFiles = context.getExternalFilesDir(null)
+            val storageRoot = extFiles?.parentFile?.parentFile?.parentFile
+                ?: return false
+            val dir = File(storageRoot, if (isVideo) "Movies/RedReader" else "Pictures/RedReader")
+                .apply { mkdirs() }
             val dest = File(dir, displayName)
             FileOutputStream(dest).use { out -> input.copyTo(out, 64 * 1024) }
+            val resolver = context.contentResolver
+            val uri = if (isVideo) MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+            else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+            @Suppress("DEPRECATION")
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DATA, dest.path)
+                put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
+                put(MediaStore.MediaColumns.MIME_TYPE, mime)
+            }
+            runCatching { resolver.insert(uri, values) }
             MediaScannerConnection.scanFile(context, arrayOf(dest.path), arrayOf(mime), null)
             true
         }
