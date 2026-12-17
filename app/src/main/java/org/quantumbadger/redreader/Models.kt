@@ -139,7 +139,6 @@ data class RustPost(
             .put("archived", archived)
             .put("hidden", hidden)
             .put("saved", saved)
-            .put("clicked", clicked)
             .put("isSelf", isSelf)
             .put("isVideo", isVideo)
             .put("postHint", postHint)
