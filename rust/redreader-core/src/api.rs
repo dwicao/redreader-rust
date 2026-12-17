@@ -292,7 +292,7 @@ mod tests {
             body(&compose("bob", "s", "b")),
             "api_type=json&to=bob&subject=s&text=b&raw_json=1"
         );
-        assert_eq!(report("t3_a", "spam")[\"path"], "/api/report.json");
+        assert_eq!(report("t3_a", "spam")["path"], "/api/report.json");
         assert_eq!(
             body(&report("t3_a", "spam")),
             "api_type=json&thing_id=t3_a&reason=spam&raw_json=1"
