@@ -1,9 +1,9 @@
 {
-  "version": "1.63-rust20",
-  "versionCode": 188,
-  "tag": "v1.63-rust20",
-  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.63-rust20/RedReaderRust-v1.63-rust20.apk",
+  "version": "1.63-rust21",
+  "versionCode": 189,
+  "tag": "v1.63-rust21",
+  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.63-rust21/RedReaderRust-v1.63-rust21.apk",
   "sha256": "",
   "size": 0,
-  "releaseNotes": "Performance audit phase 0 (baseline) + HD viewer fix. Tapping a grid thumbnail now opens the full-resolution image in the in-app viewer instead of Reddit's small thumbnail (which looked blurred fullscreen): the Rust core computes fullImageUrl at parse time (gallery original, else preview source, else direct post URL, thumbnail only as last resort) and both viewer entry points use it. JNI calls are now timed per method and flushed to Download/redreader-rust/perf.log when the app backgrounds, and CI reports APK/.so sizes (rust19 baseline: APK 6613509 bytes, .so 1229032 bytes unstripped)."
+  "releaseNotes": "Performance audit phase 1 (JNI reduction): post rows now use a single bundled Rust call (media.post_row: thumbnail choice + height + subtitle + score/comments) instead of 4-6 JSON JNI round-trips per bind; plain selftext is precomputed in Rust at parse time (selftextPlain); hot scalar helpers (bitmap sample size, cache file name, contrast colour) moved to typed JNI without JSON. Compare the jni counters in Download/redreader-rust/perf.log against rust20."
 }

@@ -615,6 +615,13 @@ pub fn cache_extension(url: &str) -> String {
     }
 }
 
+/// Disk-cache file name for a URL: `<sha256hex>.<ext>` in one step, so
+/// the image loader needs a single typed JNI call instead of two JSON
+/// round-trips per lookup.
+pub fn cache_file_name(url: &str) -> String {
+    format!("{}.{}", sha256_hex(url), cache_extension(url))
+}
+
 /// Sharpest sensible thumbnail choice: gallery item, else the smallest
 /// preview resolution at least as wide as the target (else the largest),
 /// else the full preview, else the small thumbnail. Returns
@@ -1003,6 +1010,14 @@ mod tests {
         assert_eq!(cache_extension("https://x/ab"), "img");
         assert_eq!(cache_extension("https://x/a.toolong"), "img");
         assert_eq!(cache_extension("https://x/a.webp"), "webp");
+
+        // cache_file_name = sha256hex + "." + extension (one typed JNI call).
+        assert_eq!(
+            cache_file_name("abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad.img"
+        );
+        assert!(cache_file_name("https://i.redd.it/abc.jpg?w=1").ends_with(".jpg"));
+        assert_eq!(cache_file_name("https://i.redd.it/abc.jpg?w=1").len(), 68);
 
         let details = vec![
             ("small".to_string(), 108, 81),

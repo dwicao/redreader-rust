@@ -510,6 +510,63 @@ pub fn dispatch(method: &str, args: &Value) -> Result<Value, String> {
                 arg_i64_default(args, "srcHeight", 0)
             )
         })),
+        // One-call post-row bundle for RecyclerView binds: thumbnail
+        // choice + deterministic height + subtitle + score/comment
+        // texts, replacing 4-6 separate JNI round-trips per row.
+        "media.post_row" => {
+            let details: Vec<(String, i64, i64)> = args
+                .get("details")
+                .and_then(|v| v.as_array())
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|d| {
+                            Some((
+                                d.get("url")?.as_str()?.to_string(),
+                                d.get("width").and_then(|v| v.as_i64()).unwrap_or(0),
+                                d.get("height").and_then(|v| v.as_i64()).unwrap_or(0),
+                            ))
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            let (thumb_url, thumb_w, thumb_h) = util::best_thumb(
+                args.get("isGallery").and_then(|v| v.as_bool()).unwrap_or(false),
+                &args.get("galleryUrl").and_then(|v| v.as_str()).unwrap_or(""),
+                arg_i64_default(args, "galleryWidth", 0),
+                arg_i64_default(args, "galleryHeight", 0),
+                &details,
+                &args.get("previewSource").and_then(|v| v.as_str()).unwrap_or(""),
+                &args.get("thumbnail").and_then(|v| v.as_str()).unwrap_or(""),
+                arg_i64_default(args, "targetWidth", 0),
+            );
+            let created = arg_f64_default(args, "createdUtc", 0.0);
+            let now = arg_f64_default(args, "nowUtc", created);
+            let score = arg_i64_default(args, "score", 0);
+            let num_comments = arg_i64_default(args, "numComments", 0);
+            Ok(json!({
+                "thumbUrl": thumb_url,
+                "thumbWidth": thumb_w,
+                "thumbHeight": thumb_h,
+                "height": util::thumb_height(arg_i64_default(args, "thumbWidthPx", 0), thumb_w, thumb_h),
+                "subtitle": timefmt::post_subtitle(
+                    &args.get("author").and_then(|v| v.as_str()).unwrap_or(""),
+                    &args.get("subreddit").and_then(|v| v.as_str()).unwrap_or(""),
+                    &timefmt::time_ago_short(created, now),
+                    &args.get("domain").and_then(|v| v.as_str()).unwrap_or(""),
+                    args.get("isSelf").and_then(|v| v.as_bool()).unwrap_or(false),
+                    args.get("stickied").and_then(|v| v.as_bool()).unwrap_or(false),
+                    args.get("over18").and_then(|v| v.as_bool()).unwrap_or(false),
+                    args.get("spoiler").and_then(|v| v.as_bool()).unwrap_or(false),
+                    args.get("archived").and_then(|v| v.as_bool()).unwrap_or(false),
+                    args.get("saved").and_then(|v| v.as_bool()).unwrap_or(false),
+                    args.get("hidden").and_then(|v| v.as_bool()).unwrap_or(false),
+                    &args.get("distinguished").and_then(|v| v.as_str()).unwrap_or(""),
+                    &args.get("authorFlairText").and_then(|v| v.as_str()).unwrap_or("")
+                ),
+                "scoreText": timefmt::score_format(score),
+                "commentsText": timefmt::score_format(num_comments),
+            }))
+        }
         "ui.toolbar_action" => {
             let (action, acc, hidden) = util::toolbar_action(
                 arg_i64_default(args, "dy", 0),
@@ -585,7 +642,7 @@ pub fn dispatch(method: &str, args: &Value) -> Result<Value, String> {
 #[cfg(not(test))]
 mod jni_entry {
     use jni::objects::{JObject, JString};
-    use jni::sys::jstring;
+    use jni::sys::{jint, jlong, jstring};
     use jni::JNIEnv;
     use serde_json::Value;
 
@@ -618,6 +675,43 @@ mod jni_entry {
         })
         .resolve::<jni::errors::ThrowRuntimeExAndDefault>()
     }
+
+    // --- Typed JNI for hot scalar helpers (no JSON round-trip) -------------
+    // Kotlin: RustCore.nativeSampleSize/nativeCacheFileName/nativeContrastColor
+
+    #[no_mangle]
+    pub extern "system" fn Java_org_quantumbadger_redreader_RustCore_nativeSampleSize(
+        _env: JNIEnv,
+        _this: JObject,
+        width: jint,
+        height: jint,
+        max_dimension: jint,
+    ) -> jint {
+        crate::util::sample_size(width as i64, height as i64, max_dimension as i64) as jint
+    }
+
+    #[no_mangle]
+    pub extern "system" fn Java_org_quantumbadger_redreader_RustCore_nativeCacheFileName(
+        mut env: JNIEnv,
+        _this: JObject,
+        url: JString,
+    ) -> jstring {
+        env.with_env(|env| -> Result<jstring, jni::errors::Error> {
+            let url_text: String = env.get_string(&url)?.into();
+            let name = crate::util::cache_file_name(&url_text);
+            Ok(env.new_string(name)?.into_raw())
+        })
+        .resolve::<jni::errors::ThrowRuntimeExAndDefault>()
+    }
+
+    #[no_mangle]
+    pub extern "system" fn Java_org_quantumbadger_redreader_RustCore_nativeContrastColor(
+        _env: JNIEnv,
+        _this: JObject,
+        background: jlong,
+    ) -> jint {
+        crate::util::contrast_color(background) as u32 as i32
+    }
 }
 
 #[cfg(test)]
@@ -645,6 +739,37 @@ mod tests {
         assert_eq!(out["after"], "t3_last");
         assert_eq!(out["items"][0]["title"], "Hello");
         assert_eq!(out["items"][0]["findUrl"], "https://example.com/page");
+    }
+
+    #[test]
+    fn dispatch_post_row_bundles_bind_fields() {
+        let out = dispatch(
+            "media.post_row",
+            &json!({
+                "isGallery": false,
+                "details": [
+                    {"url": "https://i.redd.it/108.jpg", "width": 108, "height": 81},
+                    {"url": "https://i.redd.it/540.jpg", "width": 540, "height": 405},
+                    {"url": "https://i.redd.it/1080.jpg", "width": 1080, "height": 810}
+                ],
+                "previewSource": "https://i.redd.it/full.jpg",
+                "thumbnail": "https://i.redd.it/t.jpg",
+                "targetWidth": 500,
+                "thumbWidthPx": 500,
+                "author": "alice", "subreddit": "android",
+                "createdUtc": 1700000000.0, "nowUtc": 1700003600.0,
+                "domain": "i.redd.it", "isSelf": false,
+                "score": 16500, "numComments": 16500
+            }),
+        )
+        .unwrap();
+        // Smallest resolution >= target width; height = 500 * 405/540.
+        assert_eq!(out["thumbUrl"], "https://i.redd.it/540.jpg");
+        assert_eq!(out["thumbWidth"], 540);
+        assert_eq!(out["height"], 375);
+        assert_eq!(out["subtitle"], "u/alice • r/android • 1h • i.redd.it");
+        assert_eq!(out["scoreText"], "16.5k");
+        assert_eq!(out["commentsText"], "16.5k");
     }
 
     #[test]

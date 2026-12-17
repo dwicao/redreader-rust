@@ -623,10 +623,7 @@ abstract class BaseActivity : AppCompatActivity() {
     }
 
     private fun contrastColor(background: Int): Int =
-        RustCore.call(
-            "util.contrast_color",
-            JSONObject().put("background", background.toLong() and 0xFFFFFFFFL)
-        ).optLong("color").toInt()
+        RustCore.contrastColorArgb(background.toLong() and 0xFFFFFFFFL)
 
     /** Runs [block] on IO, then [ui] on the main thread. Errors go to [onError]. */
     fun <T> apiCall(

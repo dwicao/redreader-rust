@@ -7,7 +7,6 @@ import android.os.Handler
 import android.os.Looper
 import android.util.LruCache
 import android.widget.ImageView
-import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -120,22 +119,11 @@ object ImageLoader {
     }
 
     private fun calculateSampleSize(bounds: BitmapFactory.Options, maxDimension: Int): Int =
-        RustCore.call(
-            "media.sample_size",
-            JSONObject()
-                .put("width", bounds.outWidth)
-                .put("height", bounds.outHeight)
-                .put("maxDimension", maxDimension)
-        ).optInt("value", 1)
+        RustCore.sampleSize(bounds.outWidth, bounds.outHeight, maxDimension)
 
     private fun diskFile(context: Context, url: String): File {
         val dir = File(context.cacheDir, "images").apply { mkdirs() }
-        val hash = RustCore.callString(
-            "util.sha256_hex", JSONObject().put("text", url), "text"
-        )
-        val ext = RustCore.callString(
-            "media.cache_extension", JSONObject().put("url", url), "text"
-        )
-        return File(dir, "$hash.$ext")
+        // Single typed JNI call (was two JSON round-trips per lookup).
+        return File(dir, RustCore.cacheFileName(url))
     }
 }

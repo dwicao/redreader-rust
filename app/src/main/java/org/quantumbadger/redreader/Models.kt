@@ -76,7 +76,9 @@ data class RustPost(
     /** DASH manifest for Reddit videos ("" = not a Reddit-hosted video). */
     val mediaDashUrl: String = "",
     /** HD source computed by the Rust core at parse time (see util.full_image_url). */
-    val fullImageUrl: String = ""
+    val fullImageUrl: String = "",
+    /** Plain-text selftext precomputed by the Rust core at parse time. */
+    val selftextPlain: String = ""
 ) {
     val isGallery: Boolean get() = galleryItems.isNotEmpty()
 
@@ -149,6 +151,7 @@ data class RustPost(
                 thumbnail = o.optString("thumbnail"),
                 previewSource = o.optString("previewSource"),
                 fullImageUrl = o.optString("fullImageUrl"),
+                selftextPlain = o.optString("selftextPlain"),
                 previewResolutions = resolutions,
                 previewResolutionDetails = resolutionDetails,
                 mediaVideoUrl = o.optString("mediaVideoUrl"),

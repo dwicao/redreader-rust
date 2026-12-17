@@ -185,6 +185,10 @@ pub fn normalize_post(d: &Value) -> Value {
 
     let gallery_items = normalize_gallery_items(d);
 
+    // Plain-text selftext precomputed here so list binds never need a
+    // markdown JNI call (or the old hashCode-keyed cache) while scrolling.
+    let selftext_plain = crate::markdown::markdown_to_text(&s(d, "selftext"));
+
     // HD source for the fullscreen viewer: gallery original, else preview
     // source, else the direct post URL, else thumbnail (last resort).
     let gallery_url = gallery_items
@@ -208,6 +212,7 @@ pub fn normalize_post(d: &Value) -> Value {
         "findUrl": find_url,
         "permalink": s(d, "permalink"),
         "selftext": s(d, "selftext"),
+        "selftextPlain": selftext_plain,
         "selftextHtml": html_unescape(&s(d, "selftext_html")),
         "numComments": i64_of(d, "num_comments"),
         "score": i64_of(d, "score"),

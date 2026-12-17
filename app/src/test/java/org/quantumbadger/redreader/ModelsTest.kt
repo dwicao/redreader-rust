@@ -55,6 +55,19 @@ class ModelsTest {
     }
 
     @Test
+    fun selftextPlainParsesFromRustPayload() {
+        val json = JSONObject(
+            """
+            {"kind":"post","id":"p5","name":"t3_p5","title":"T","author":"u",
+             "subreddit":"android","numComments":0,"score":1,"createdUtc":1700000000.0,
+             "selftext":"**bold** body","selftextPlain":"bold body"}
+            """.trimIndent()
+        )
+        val post = RustPost.fromJson(json)
+        assertEquals("bold body", post.selftextPlain)
+    }
+
+    @Test
     fun displayImageFallsBackToThumbnailLast() {
         val json = JSONObject(
             """

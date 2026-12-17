@@ -138,10 +138,11 @@ class PostAdapter(
             holder.title.setTextColor(primary)
         }
 
-        // Self-text preview (plain text from Rust markdown conversion)
+        // Self-text preview (plain text precomputed by the Rust core at
+        // parse time; legacy JNI cache only as fallback)
         if (!compact && post.isSelf && post.selftext.isNotEmpty()) {
             holder.selftext.visibility = View.VISIBLE
-            holder.selftext.text = plainText(post.selftext)
+            holder.selftext.text = post.selftextPlain.ifEmpty { plainText(post.selftext) }
         } else {
             holder.selftext.visibility = View.GONE
         }
@@ -152,15 +153,17 @@ class PostAdapter(
         // upscaling Reddit's tiny thumbnail.
         val targetWidthPx = holder.thumb.width.takeIf { it > 0 }
             ?: context.resources.displayMetrics.widthPixels
-        val source = bestThumbSource(post, targetWidthPx)
-        val imageUrl = source.url
+        // Single bundled JNI call for everything this row needs
+        // (thumb choice+height, subtitle, score/comments) — was 4-6 calls.
+        val row = postRow(post, thumbWidthPx(holder, context), targetWidthPx)
+        val imageUrl = row.optString("thumbUrl")
         val hideImage = post.over18 && !showNsfw || post.spoiler
         if (imageUrl.isNotEmpty() && !hideImage && !post.isSelf) {
             holder.thumbContainer.visibility = View.VISIBLE
             // Fix the thumb height from known aspect BEFORE loading, so the
             // card height (and staggered span assignment) cannot change
             // when the bitmap arrives asynchronously.
-            applyThumbHeight(holder, source)
+            applyThumbHeight(holder, row)
             ImageLoader.load(context, imageUrl, holder.thumb, maxDimension = targetWidthPx)
             holder.thumb.setOnClickListener { callbacks.onImageClick(post) }
             // Play badge for video/GIF posts (GIFs arrive as mp4 variants).
@@ -170,7 +173,7 @@ class PostAdapter(
                 UiHelpers.isGifUrl(post.findUrl)
             holder.playBadge.visibility = if (showPlayBadge) View.VISIBLE else View.GONE
             // Gallery position badge [1/n] at the thumbnail's bottom-right.
-            val galleryCount = UiHelpers.galleryUrls(post).size
+            val galleryCount = post.galleryItems.count { it.url.isNotEmpty() }
             if (galleryCount > 1) {
                 holder.galleryBadge.text = UiHelpers.galleryIndicator(0, galleryCount)
                 holder.galleryBadge.visibility = View.VISIBLE
@@ -182,25 +185,9 @@ class PostAdapter(
             holder.thumb.tag = null
         }
 
-        // Subtitle: author • subreddit • age • domain • flags (Rust-built)
-        holder.subtitle.text = RustCore.callString(
-            "format.post_subtitle",
-            JSONObject()
-                .put("author", post.author)
-                .put("subreddit", post.subreddit)
-                .put("timeAgo", UiHelpers.timeAgoShort(post.createdUtc))
-                .put("domain", post.domain)
-                .put("isSelf", post.isSelf)
-                .put("stickied", post.stickied)
-                .put("over18", post.over18)
-                .put("spoiler", post.spoiler)
-                .put("archived", post.archived)
-                .put("saved", post.saved)
-                .put("hidden", post.hidden)
-                .put("distinguished", post.distinguished)
-                .put("authorFlairText", post.authorFlairText),
-            "text"
-        )
+        // Subtitle: author • subreddit • age • domain • flags (Rust-built,
+        // riding along in the single post_row call above)
+        holder.subtitle.text = row.optString("subtitle")
         holder.subtitle.setOnClickListener { callbacks.onAuthorClick(post.author) }
 
         // Vote state colours (up = orangered, down = periwinkle)
@@ -212,9 +199,9 @@ class PostAdapter(
             if (post.likes == "down") Color.parseColor("#7193FF")
             else holder.scoreText.currentTextColor
         )
-        holder.scoreText.text = UiHelpers.scoreText(post.score)
+        holder.scoreText.text = row.optString("scoreText")
         // Compact affordance: [comment icon] 16.5k (actual total, compressed).
-        holder.commentsText.text = UiHelpers.scoreText(post.numComments.toLong())
+        holder.commentsText.text = row.optString("commentsText")
         applyCommentIcon(holder, density)
 
         holder.root.setOnClickListener { callbacks.onPostClick(post) }
@@ -245,17 +232,24 @@ class PostAdapter(
         holder.commentsText.compoundDrawablePadding = (4 * density).toInt()
     }
 
-    /** Chosen thumbnail URL plus its source dimensions (0 = unknown). */
-    private data class ThumbSource(val url: String, val width: Int, val height: Int)
+    /** Pixel width available to the thumbnail in this holder (fallbacks pre-layout). */
+    private fun thumbWidthPx(holder: PostViewHolder, context: android.content.Context): Int {
+        val fallbackCardWidth = (context.resources.displayMetrics.widthPixels /
+            spanCount.coerceAtLeast(1))
+        val rootWidth = holder.root.width.takeIf { it > 0 } ?: fallbackCardWidth
+        val pad = holder.root.paddingLeft + holder.root.paddingRight
+        return holder.thumb.width.takeIf { it > 0 }
+            ?: (rootWidth - pad).takeIf { it > 0 }
+            ?: fallbackCardWidth
+    }
 
     /**
-     * Sharpest sensible source for [targetWidthPx]: gallery item, else the
-     * smallest preview resolution at least as wide as the target (else the
-     * largest), else the full preview, else Reddit's small thumbnail.
-     * Dimensions come from the chosen resolution / gallery metadata so
-     * the thumb can be pre-sized to its natural aspect.
+     * The one bundled Rust call per bind: thumbnail choice (sharpest
+     * sensible source for [targetWidthPx]) + deterministic height +
+     * subtitle + score/comments texts. Replaces separate best_thumb,
+     * thumb_height, time_ago, post_subtitle and score calls.
      */
-    private fun bestThumbSource(post: RustPost, targetWidthPx: Int): ThumbSource {
+    private fun postRow(post: RustPost, thumbWidthPx: Int, targetWidthPx: Int): JSONObject {
         val details = JSONArray()
         for (d in post.previewResolutionDetails) {
             details.put(
@@ -263,8 +257,8 @@ class PostAdapter(
             )
         }
         val first = post.galleryItems.firstOrNull()
-        val r = RustCore.call(
-            "media.best_thumb",
+        return RustCore.call(
+            "media.post_row",
             JSONObject()
                 .put("isGallery", post.isGallery)
                 .put("galleryUrl", first?.url ?: "")
@@ -274,34 +268,36 @@ class PostAdapter(
                 .put("previewSource", post.previewSource)
                 .put("thumbnail", post.thumbnail)
                 .put("targetWidth", targetWidthPx)
+                .put("thumbWidthPx", thumbWidthPx)
+                .put("author", post.author)
+                .put("subreddit", post.subreddit)
+                .put("createdUtc", post.createdUtc)
+                .put("nowUtc", System.currentTimeMillis() / 1000.0)
+                .put("domain", post.domain)
+                .put("isSelf", post.isSelf)
+                .put("stickied", post.stickied)
+                .put("over18", post.over18)
+                .put("spoiler", post.spoiler)
+                .put("archived", post.archived)
+                .put("saved", post.saved)
+                .put("hidden", post.hidden)
+                .put("distinguished", post.distinguished)
+                .put("authorFlairText", post.authorFlairText)
+                .put("score", post.score)
+                .put("numComments", post.numComments.toLong())
         )
-        return ThumbSource(r.optString("url"), r.optInt("width"), r.optInt("height"))
     }
 
     /**
-     * Set a deterministic thumb height from [source] aspect when known
-     * (card height then never changes when the bitmap loads); otherwise
-     * fall back to wrap-content natural sizing.
+     * Set a deterministic thumb height from the bundled row's source
+     * aspect when known (card height then never changes when the bitmap
+     * loads); otherwise fall back to wrap-content natural sizing.
      */
-    private fun applyThumbHeight(holder: PostViewHolder, source: ThumbSource) {
+    private fun applyThumbHeight(holder: PostViewHolder, row: JSONObject) {
         val lp = holder.thumb.layoutParams
         holder.thumb.scaleType = ImageView.ScaleType.FIT_CENTER
-        if (source.width > 0 && source.height > 0) {
-            val context = holder.itemView.context
-            val fallbackCardWidth = (context.resources.displayMetrics.widthPixels /
-                spanCount.coerceAtLeast(1))
-            val rootWidth = holder.root.width.takeIf { it > 0 } ?: fallbackCardWidth
-            val pad = holder.root.paddingLeft + holder.root.paddingRight
-            val thumbWidth = holder.thumb.width.takeIf { it > 0 }
-                ?: (rootWidth - pad).takeIf { it > 0 }
-                ?: fallbackCardWidth
-            lp.height = RustCore.call(
-                "media.thumb_height",
-                JSONObject()
-                    .put("thumbWidth", thumbWidth)
-                    .put("srcWidth", source.width)
-                    .put("srcHeight", source.height)
-            ).optInt("height").coerceAtLeast(1)
+        if (row.optInt("thumbWidth") > 0 && row.optInt("thumbHeight") > 0) {
+            lp.height = row.optInt("height").coerceAtLeast(1)
             holder.thumb.adjustViewBounds = false
         } else {
             lp.height = ViewGroup.LayoutParams.WRAP_CONTENT

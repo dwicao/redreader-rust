@@ -28,6 +28,33 @@ object RustCore {
     /** JNI entry point implemented in Rust (`Java_org_quantumbadger_redreader_RustCore_nativeCall`). */
     external fun nativeCall(method: String, argsJson: String): String
 
+    // --- Typed JNI exports (hot scalar helpers, no JSON round-trip) ---------
+    external fun nativeSampleSize(width: Int, height: Int, maxDimension: Int): Int
+
+    external fun nativeCacheFileName(url: String): String
+
+    external fun nativeContrastColor(background: Long): Int
+
+    /** Bitmap sample size; 1 when the native core is unavailable. */
+    fun sampleSize(width: Int, height: Int, maxDimension: Int): Int =
+        if (available) nativeSampleSize(width, height, maxDimension) else 1
+
+    /** `<sha256hex>.<ext>` cache file name for [url] (single typed call). */
+    fun cacheFileName(url: String): String =
+        if (available) nativeCacheFileName(url) else callString(
+            "util.sha256_hex", JSONObject().put("text", url), "text"
+        )
+
+    /** Black/white contrast colour for an ARGB background (as unsigned long). */
+    fun contrastColorArgb(background: Long): Int {
+        if (available) return nativeContrastColor(background)
+        val r = (background shr 16 and 0xFF).toDouble()
+        val g = (background shr 8 and 0xFF).toDouble()
+        val b = (background and 0xFF).toDouble()
+        val luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255.0
+        return if (luminance > 0.55) 0xFF000000.toInt() else 0xFFFFFFFF.toInt()
+    }
+
     // --- Performance counters (Fase 0 audit baseline) ---------------------
     // count + total nanos per JNI method, dumped to Download/redreader-rust/
     // via CrashLog when the app backgrounds (MainActivity.onPause) so
