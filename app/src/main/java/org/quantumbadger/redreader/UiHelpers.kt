@@ -50,6 +50,23 @@ object UiHelpers {
     /** Shared scope for inline-image loads (one per image was wasteful). */
     private val inlineImageScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    /** Max height (dp) for inline comment images; tall images shrink to fit. */
+    const val INLINE_IMAGE_MAX_HEIGHT_DP = 240
+
+    /**
+     * Aspect-preserved size fitting ([maxW] x [maxH]) for an ([iw] x [ih])
+     * image. Tall images come out narrower than [maxW] so their height is
+     * capped; wide images keep full width. Null when any dimension is
+     * non-positive (caller keeps the placeholder bounds).
+     */
+    fun inlineImageSize(iw: Int, ih: Int, maxW: Int, maxH: Int): Pair<Int, Int>? {
+        if (iw <= 0 || ih <= 0 || maxW <= 0 || maxH <= 0) return null
+        val scale = minOf(maxW.toFloat() / iw, maxH.toFloat() / ih)
+        val w = (iw * scale).toInt().coerceIn(1, maxW)
+        val h = (ih * scale).toInt().coerceIn(1, maxH)
+        return Pair(w, h)
+    }
+
     fun toast(context: Context, message: String) {
         Toast.makeText(context, message, Toast.LENGTH_LONG).show()
     }
@@ -230,12 +247,20 @@ object UiHelpers {
         }
         // Re-route URLSpans through the in-app link handler.
         val editable = SpannableStringBuilder(spanned)
+        // Ranges covered by tappable inline images: their tap opens the
+        // viewer, so a URLSpan over the same range (linked image) must not
+        // also become a competing ClickableSpan.
+        val imageSpans = editable.getSpans(0, editable.length, ImageSpan::class.java)
+        val imageRanges = imageSpans
+            .filter { !it.source.isNullOrEmpty() }
+            .map { editable.getSpanStart(it) to editable.getSpanEnd(it) }
         val urlSpans = editable.getSpans(0, editable.length, URLSpan::class.java)
         for (span in urlSpans) {
             val start = editable.getSpanStart(span)
             val end = editable.getSpanEnd(span)
             val flags = editable.getSpanFlags(span)
             editable.removeSpan(span)
+            if (imageRanges.any { (s, e) -> start < e && s < end }) continue
             val url = span.url
             val clickable = object : android.text.style.ClickableSpan() {
                 override fun onClick(widget: View) {
@@ -249,7 +274,6 @@ object UiHelpers {
             editable.setSpan(clickable, start, end, flags)
         }
         // Inline images open in the full viewer when tapped.
-        val imageSpans = editable.getSpans(0, editable.length, ImageSpan::class.java)
         for (span in imageSpans) {
             val start = editable.getSpanStart(span)
             val end = editable.getSpanEnd(span)
@@ -332,6 +356,8 @@ object UiHelpers {
 
         override fun getDrawable(source: String?): Drawable {
             val targetWidth = targetWidthPx()
+            val maxHeightPx = (UiHelpers.INLINE_IMAGE_MAX_HEIGHT_DP *
+                appContext.resources.displayMetrics.density).toInt().coerceAtLeast(1)
             val lineHeight = (16 * appContext.resources.displayMetrics.density)
                 .toInt().coerceAtLeast(1)
             val wrapped = InlineImageDrawable()
@@ -344,7 +370,7 @@ object UiHelpers {
                             CrashLog.log("InlineImage", "download failed url=$source")
                             return@launch
                         }
-                        val decoded = decodeInline(source, bytes, targetWidth)
+                        val decoded = decodeInline(source, bytes, targetWidth, maxHeightPx)
                         if (decoded == null) {
                             CrashLog.log(
                                 "InlineImage",
@@ -359,12 +385,12 @@ object UiHelpers {
                                 0, current.length, ImageSpan::class.java
                             )
                             if (spans.any { it.drawable === wrapped }) {
-                                val iw = decoded.intrinsicWidth
-                                val ih = decoded.intrinsicHeight
-                                if (iw > 0 && ih > 0) {
-                                    val scaledHeight =
-                                        (ih.toFloat() * targetWidth / iw).toInt().coerceAtLeast(1)
-                                    wrapped.setBounds(0, 0, targetWidth, scaledHeight)
+                                val fitted = UiHelpers.inlineImageSize(
+                                    decoded.intrinsicWidth, decoded.intrinsicHeight,
+                                    targetWidth, maxHeightPx
+                                )
+                                if (fitted != null) {
+                                    wrapped.setBounds(0, 0, fitted.first, fitted.second)
                                 }
                                 wrapped.setInner(decoded)
                                 textView.text = textView.text
@@ -381,7 +407,9 @@ object UiHelpers {
         }
 
         @SuppressLint("NewApi")
-        private fun decodeInline(source: String, bytes: ByteArray, targetWidth: Int): Drawable? {
+        private fun decodeInline(
+            source: String, bytes: ByteArray, targetWidth: Int, maxHeightPx: Int
+        ): Drawable? {
             val isGif = UiHelpers.isGifUrl(source) ||
                 (bytes.size > 6 && bytes[0] == 'G'.code.toByte() &&
                     bytes[1] == 'I'.code.toByte() && bytes[2] == 'F'.code.toByte())
@@ -395,8 +423,24 @@ object UiHelpers {
                 }
                 return drawable
             }
-            // Still images, and GIFs below API 28 (first frame only).
-            val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
+            // Still images, and GIFs below API 28 (first frame only). Decode
+            // bounds first, then sample down to the fitted inline size; the
+            // full viewer loads full resolution on its own.
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            val fit = UiHelpers.inlineImageSize(
+                bounds.outWidth, bounds.outHeight, targetWidth, maxHeightPx
+            )
+            var sample = 1
+            if (fit != null) {
+                while (bounds.outWidth / (sample * 2) >= fit.first &&
+                    bounds.outHeight / (sample * 2) >= fit.second
+                ) {
+                    sample *= 2
+                }
+            }
+            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+            val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts) ?: return null
             val resources: Resources = appContext.resources
             return BitmapDrawable(resources, bitmap)
         }

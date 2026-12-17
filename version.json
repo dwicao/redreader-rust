@@ -1,9 +1,9 @@
 {
-  "version": "1.63-rust12",
-  "versionCode": 180,
-  "tag": "v1.63-rust12",
-  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.63-rust12/RedReaderRust-v1.63-rust12.apk",
+  "version": "1.63-rust13",
+  "versionCode": 181,
+  "tag": "v1.63-rust13",
+  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.63-rust13/RedReaderRust-v1.63-rust13.apk",
   "sha256": "",
   "size": 0,
-  "releaseNotes": "Comment-embedded videos (reddit.com/link/.../video/.../player) play in-app. Bare preview.redd.it image links render inline, with failures logged to Download/redreader-rust/. Fixes Multi-filter scroll lag: debounced grid relayout, bounded chain-fetching, right-sized thumbnail decode, and viewer WebView cleanup."
+  "releaseNotes": "Inline comment images are now height-capped (240dp, aspect preserved) instead of stretching to full screen; decoding is downscaled to fit. Tapping an inline image reliably opens the in-app viewer with pinch-zoom, including linked images."
 }

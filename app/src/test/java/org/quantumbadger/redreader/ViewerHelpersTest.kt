@@ -152,4 +152,46 @@ class ViewerHelpersTest {
         )
         assertEquals("[1/2]", UiHelpers.galleryIndicator(0, UiHelpers.galleryUrls(post).size))
     }
+
+    @Test
+    fun inlineImageSizeCapsTallPortraitHeight() {
+        // 1000x4000 portrait fitted into 1000x1000: scale 0.25, height capped.
+        assertEquals(
+            Pair(250, 1000),
+            UiHelpers.inlineImageSize(1000, 4000, 1000, 1000)
+        )
+    }
+
+    @Test
+    fun inlineImageSizeKeepsWideImageFullWidth() {
+        // 2000x1000 wide image fitted into 1000x2000: scale 0.5, full width.
+        assertEquals(
+            Pair(1000, 500),
+            UiHelpers.inlineImageSize(2000, 1000, 1000, 2000)
+        )
+    }
+
+    @Test
+    fun inlineImageSizeSquareFitsHeightCap() {
+        assertEquals(
+            Pair(600, 600),
+            UiHelpers.inlineImageSize(1200, 1200, 1000, 600)
+        )
+    }
+
+    @Test
+    fun inlineImageSizeUpscalesTinyImageToFit() {
+        assertEquals(
+            Pair(1000, 500),
+            UiHelpers.inlineImageSize(100, 50, 1000, 1000)
+        )
+    }
+
+    @Test
+    fun inlineImageSizeRejectsNonPositiveDimensions() {
+        assertEquals(null, UiHelpers.inlineImageSize(0, 100, 1000, 1000))
+        assertEquals(null, UiHelpers.inlineImageSize(100, -5, 1000, 1000))
+        assertEquals(null, UiHelpers.inlineImageSize(100, 100, 0, 1000))
+        assertEquals(null, UiHelpers.inlineImageSize(100, 100, 1000, 0))
+    }
 }
