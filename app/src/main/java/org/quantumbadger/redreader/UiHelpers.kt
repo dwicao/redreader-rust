@@ -134,18 +134,17 @@ object UiHelpers {
     /**
      * Prefetch trigger for infinite scroll: load the next page when the
      * items remaining after the last visible one drop to a threshold of
-     * at least [PREFETCH_MIN_ITEMS] / one screenful, whichever is larger.
+     * at least [PREFETCH_MIN_ITEMS] items / two screenfuls, whichever is
+     * larger — aggressive enough that scrolling never reaches a
+     * not-yet-loaded (blank) end.
      */
     fun shouldLoadNextPage(total: Int, lastVisible: Int, visibleCount: Int): Boolean {
         if (total <= 0 || lastVisible < 0) return false
-        val threshold = maxOf(PREFETCH_MIN_ITEMS, visibleCount)
+        val threshold = maxOf(PREFETCH_MIN_ITEMS, visibleCount * 2)
         return lastVisible >= total - threshold
     }
 
-    const val PREFETCH_MIN_ITEMS = 12
-
-    /** Compact comments affordance label (icon is a compound drawable). */
-    fun commentsButtonLabel(): String = "comments"
+    const val PREFETCH_MIN_ITEMS = 30
 
     /**
      * Resolve a font-scale preference value: the per-category raw value

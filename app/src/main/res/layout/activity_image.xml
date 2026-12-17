@@ -36,6 +36,31 @@
         android:layout_height="wrap_content"
         android:layout_gravity="center" />
 
+    <!-- Gallery prev/next paging buttons (work at any zoom level). -->
+    <ImageButton
+        android:id="@+id/prev_button"
+        android:layout_width="44dp"
+        android:layout_height="44dp"
+        android:layout_gravity="center_vertical|start"
+        android:layout_marginStart="8dp"
+        android:background="@drawable/bg_viewer_chip"
+        android:contentDescription="Previous image"
+        android:padding="8dp"
+        android:src="@drawable/ic_chevron_left"
+        android:visibility="gone" />
+
+    <ImageButton
+        android:id="@+id/next_button"
+        android:layout_width="44dp"
+        android:layout_height="44dp"
+        android:layout_gravity="center_vertical|end"
+        android:layout_marginEnd="8dp"
+        android:background="@drawable/bg_viewer_chip"
+        android:contentDescription="Next image"
+        android:padding="8dp"
+        android:src="@drawable/ic_chevron_right"
+        android:visibility="gone" />
+
     <!-- Gallery position, e.g. [1/4]; bottom-right corner. -->
     <TextView
         android:id="@+id/counter"

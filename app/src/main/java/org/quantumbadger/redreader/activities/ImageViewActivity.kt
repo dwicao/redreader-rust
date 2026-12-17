@@ -45,6 +45,8 @@ class ImageViewActivity : BaseActivity() {
     private lateinit var progress: ProgressBar
     private lateinit var counterView: TextView
     private lateinit var playerView: PlayerView
+    private lateinit var prevButton: ImageButton
+    private lateinit var nextButton: ImageButton
     private var exoPlayer: ExoPlayer? = null
     private var dashUrlExtra: String = ""
     private var initialIndex: Int = 0
@@ -75,6 +77,10 @@ class ImageViewActivity : BaseActivity() {
         progress = findViewById(R.id.progress)
         counterView = findViewById(R.id.counter)
         playerView = findViewById(R.id.player_view)
+        prevButton = findViewById(R.id.prev_button)
+        nextButton = findViewById(R.id.next_button)
+        prevButton.setOnClickListener { goToPage(currentIndex - 1) }
+        nextButton.setOnClickListener { goToPage(currentIndex + 1) }
         dashUrlExtra = intent.getStringExtra(EXTRA_DASH_URL).orEmpty()
 
         val passedUrls = intent.getStringArrayListExtra(EXTRA_URLS)
@@ -114,9 +120,15 @@ class ImageViewActivity : BaseActivity() {
     }
 
     private fun updateCounter() {
+        val multi = galleryUrls.size > 1
         counterView.text = UiHelpers.galleryIndicator(currentIndex, galleryUrls.size)
-        counterView.visibility =
-            if (galleryUrls.size > 1) View.VISIBLE else View.GONE
+        counterView.visibility = if (multi) View.VISIBLE else View.GONE
+        prevButton.visibility = if (multi) View.VISIBLE else View.GONE
+        nextButton.visibility = if (multi) View.VISIBLE else View.GONE
+        prevButton.isEnabled = currentIndex > 0
+        prevButton.alpha = if (currentIndex > 0) 1f else 0.35f
+        nextButton.isEnabled = currentIndex < galleryUrls.size - 1
+        nextButton.alpha = if (currentIndex < galleryUrls.size - 1) 1f else 0.35f
     }
 
     /** Stop any WebView playback so a previous page cannot keep sounding. */
@@ -136,13 +148,14 @@ class ImageViewActivity : BaseActivity() {
     }
 
     /**
-     * Horizontal fling to change gallery page. Only engages at natural
-     * zoom so pinch-zoom / pan-while-zoomed gestures are never stolen.
+     * Horizontal fling to change gallery page. Engages at natural zoom
+     * and zoomed-out (scale <= 1); while zoomed in it stays pan-only so
+     * pinch/pan gestures are never stolen (buttons still page there).
      */
     private fun handleGalleryFling(
         e1: MotionEvent?, e2: MotionEvent, velocityX: Float, velocityY: Float
     ): Boolean {
-        if (galleryUrls.size <= 1 || scale != 1f) return false
+        if (galleryUrls.size <= 1 || scale > 1f) return false
         val startX = e1?.x ?: return false
         val dx = e2.x - startX
         val dy = e2.y - e1.y

@@ -195,8 +195,8 @@ class PostAdapter(
             else holder.scoreText.currentTextColor
         )
         holder.scoreText.text = UiHelpers.scoreText(post.score)
-        // Compact affordance: [comment icon] comments (no count).
-        holder.commentsText.text = UiHelpers.commentsButtonLabel()
+        // Compact affordance: [comment icon] 16.5k (actual total, compressed).
+        holder.commentsText.text = UiHelpers.scoreText(post.numComments.toLong())
         applyCommentIcon(holder, density)
 
         holder.root.setOnClickListener { callbacks.onPostClick(post) }

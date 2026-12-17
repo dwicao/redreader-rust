@@ -5,7 +5,7 @@
 //! Settings shape:
 //! `{blockedSubreddits:[], blockedDomains:[], keywords:[], hideNsfw,
 //!   hideSpoiler, hideStickied, minScore, hideLinkPosts?, hideSelfPosts?,
-//!   postType?: "all"|"text"|"image"|"video"|"gif"|"link"}`
+//!   postType?: "all"|"text"|"image"|"multi"|"video"|"gif"|"link"}`
 
 use serde_json::{json, Value};
 
@@ -40,8 +40,8 @@ fn ends_with_any(url: &str, suffixes: &[&str]) -> bool {
 }
 
 /// Classify a normalised post into exactly one kind for the type filter.
-/// Precedence: gallery -> gif-origin video file is NOT video (see below),
-/// video -> gif -> text -> image -> link.
+/// Precedence: gallery ("multi") -> gif-origin video file is NOT video
+/// (see below), video -> gif -> text -> image -> link.
 pub fn classify_post(post: &Value) -> &'static str {
     let gallery_len = post
         .get("galleryItems")
@@ -49,7 +49,7 @@ pub fn classify_post(post: &Value) -> &'static str {
         .map(|a| a.len())
         .unwrap_or(0);
     if gallery_len > 0 {
-        return "image";
+        return "multi";
     }
     let url = get_str(post, "url");
     let find_url = get_str(post, "findUrl");
@@ -245,7 +245,7 @@ mod tests {
         // GIF whose findUrl is an mp4 variant must classify as gif, not video.
         assert_eq!(classify_post(&by_id("gif")), "gif");
         assert_eq!(classify_post(&by_id("link")), "link");
-        assert_eq!(classify_post(&by_id("gal")), "image");
+        assert_eq!(classify_post(&by_id("gal")), "multi");
     }
 
     #[test]
@@ -260,9 +260,15 @@ mod tests {
             assert_eq!(kept[0]["id"], expected_id, "filter {kind}");
             assert_eq!(out["hiddenCount"], 5, "filter {kind}");
         }
-        // image matches both the direct image and the gallery.
+        // image matches only the direct image; galleries are "multi".
         let out = filter_posts(&posts, &json!({"postType": "image"}));
-        assert_eq!(out["posts"].as_array().unwrap().len(), 2);
+        assert_eq!(out["posts"].as_array().unwrap().len(), 1);
+        assert_eq!(out["posts"][0]["id"], "img");
+        let out = filter_posts(&posts, &json!({"postType": "multi"}));
+        let kept = out["posts"].as_array().unwrap();
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0]["id"], "gal");
+        assert_eq!(out["hiddenCount"], 5);
         // all keeps everything.
         let out = filter_posts(&posts, &json!({"postType": "all"}));
         assert_eq!(out["posts"].as_array().unwrap().len(), 6);

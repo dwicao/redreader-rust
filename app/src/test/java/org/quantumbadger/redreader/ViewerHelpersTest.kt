@@ -68,13 +68,15 @@ class ViewerHelpersTest {
 
     @Test
     fun shouldLoadNextPagePrefetchesBeforeEnd() {
-        // 100 items, 8 visible: threshold is PREFETCH_MIN_ITEMS (12).
-        assertEquals(false, UiHelpers.shouldLoadNextPage(100, 80, 8))
-        assertEquals(true, UiHelpers.shouldLoadNextPage(100, 88, 8))
+        // Aggressive prefetch: 100 items, 8 visible -> threshold is
+        // PREFETCH_MIN_ITEMS (30), i.e. trigger 30 items before the end.
+        assertEquals(false, UiHelpers.shouldLoadNextPage(100, 60, 8))
+        assertEquals(false, UiHelpers.shouldLoadNextPage(100, 69, 8))
+        assertEquals(true, UiHelpers.shouldLoadNextPage(100, 70, 8))
         assertEquals(true, UiHelpers.shouldLoadNextPage(100, 99, 8))
-        // One full screenful visible (30): threshold scales up.
-        assertEquals(false, UiHelpers.shouldLoadNextPage(100, 69, 30))
-        assertEquals(true, UiHelpers.shouldLoadNextPage(100, 70, 30))
+        // Large visible window (30): threshold is two screenfuls (60).
+        assertEquals(false, UiHelpers.shouldLoadNextPage(100, 39, 30))
+        assertEquals(true, UiHelpers.shouldLoadNextPage(100, 40, 30))
         // Short lists are already within threshold.
         assertEquals(true, UiHelpers.shouldLoadNextPage(5, 4, 5))
         assertEquals(true, UiHelpers.shouldLoadNextPage(5, 0, 5))
@@ -112,11 +114,6 @@ class ViewerHelpersTest {
         assertEquals(1f, UiHelpers.resolveFontScale("0", "0"), 0.001f)
         // Whitespace tolerated, extremes pass through.
         assertEquals(2f, UiHelpers.resolveFontScale(" 2 ", "1"), 0.001f)
-    }
-
-    @Test
-    fun commentsButtonLabelIsCompact() {
-        assertEquals("comments", UiHelpers.commentsButtonLabel())
     }
 
     @Test

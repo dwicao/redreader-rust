@@ -5,8 +5,8 @@
     android:layout_height="wrap_content"
     android:background="?attr/selectableItemBackground"
     android:orientation="horizontal"
-    android:paddingTop="6dp"
-    android:paddingBottom="6dp"
+    android:paddingTop="3dp"
+    android:paddingBottom="3dp"
     android:paddingEnd="10dp">
 
     <!-- Background is set per bind (DepthLinesDrawable guide lines). -->
@@ -37,7 +37,7 @@
             android:id="@+id/body"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
+            android:layout_marginTop="1dp"
             android:textColor="?android:attr/textColorPrimary"
             android:textSize="14sp" />
 

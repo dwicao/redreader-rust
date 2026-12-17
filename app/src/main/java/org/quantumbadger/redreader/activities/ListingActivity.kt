@@ -316,7 +316,7 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
             // Rust-side by classify_post; check state refreshed per open.
             val typeMenu = menu.addSubMenu(0, MENU_TYPE, 2, "Filter type")
             typeMenu.setGroupCheckable(7, true, true)
-            listOf("all", "text", "image", "video", "gif", "link")
+            listOf("all", "text", "image", "multi", "video", "gif", "link")
                 .forEachIndexed { index, value ->
                     typeMenu.add(7, MENU_TYPE_BASE + index, 0, value.replaceFirstChar { it.uppercase() })
                         .isChecked = Prefs.postTypeFilter == value
@@ -343,7 +343,7 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
                 true
             }
             in MENU_TYPE_BASE until MENU_TYPE_BASE + 16 -> {
-                val values = listOf("all", "text", "image", "video", "gif", "link")
+                val values = listOf("all", "text", "image", "multi", "video", "gif", "link")
                 Prefs.postTypeFilter = values.getOrNull(item.itemId - MENU_TYPE_BASE) ?: "all"
                 loadInitial(fresh = true)
                 true

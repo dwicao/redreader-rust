@@ -306,8 +306,28 @@ fn find_char(chars: &[char], from: usize, needle: char) -> Option<usize> {
 
 /// Parse `[label](url)` starting at the `[` (`start`). Returns
 /// (label, url, index just past the closing `)`).
+/// The label end is found by bracket-depth matching, so nested images
+/// inside links (`[![alt](img)](href)`, Reddit's embed form) parse as
+/// one link whose label recursively renders the image.
 fn parse_link_like(chars: &[char], start: usize) -> Option<(String, String, usize)> {
-    let label_end = find_char(chars, start + 1, ']')?;
+    let mut depth = 1i32;
+    let mut label_end = start + 1;
+    while label_end < chars.len() {
+        match chars[label_end] {
+            '[' => depth += 1,
+            ']' => {
+                depth -= 1;
+                if depth == 0 {
+                    break;
+                }
+            }
+            _ => {}
+        }
+        label_end += 1;
+    }
+    if depth != 0 {
+        return None;
+    }
     if label_end + 1 >= chars.len() || chars[label_end + 1] != '(' {
         return None;
     }
@@ -475,5 +495,31 @@ mod tests {
     #[test]
     fn md_to_text_strips() {
         assert_eq!(markdown_to_text("**bold** plain"), "bold plain");
+    }
+
+    #[test]
+    fn md_nested_image_link() {
+        // Reddit's embedded-image form: preview inside a link to the full image.
+        let html = markdown_to_html(
+            "![![alt](https://preview.redd.it/x.jpg?width=1080)](https://i.redd.it/y.jpg)",
+        );
+        assert!(
+            html.contains("<a href=\"https://i.redd.it/y.jpg\">"),
+            "got: {}",
+            html
+        );
+        assert!(
+            html.contains("<img src=\"https://preview.redd.it/x.jpg?width=1080\""),
+            "got: {}",
+            html
+        );
+    }
+
+    #[test]
+    fn md_unmatched_bracket_falls_back() {
+        // Unmatched '[' stays literal text; a following plain link still parses.
+        let html = markdown_to_html("a [bracket and [docs](https://example.com/a)");
+        assert!(html.contains("href=\"https://example.com/a\""), "got: {}", html);
+        assert!(html.contains(">docs</a>"), "got: {}", html);
     }
 }
