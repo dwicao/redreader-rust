@@ -9,12 +9,12 @@
     android:paddingBottom="6dp"
     android:paddingEnd="10dp">
 
+    <!-- Background is set per bind (DepthLinesDrawable guide lines). -->
     <View
         android:id="@+id/indent"
         android:layout_width="0dp"
         android:layout_height="match_parent"
-        android:layout_marginStart="2dp"
-        android:background="#666666" />
+        android:layout_marginStart="2dp" />
 
     <LinearLayout
         android:id="@+id/comment_content"

@@ -39,6 +39,37 @@ object Prefs {
     private const val KEY_READ_POSTS = "rr_rust_read_post_ids"
     private const val KEY_NOTIFICATIONS = "rr_rust_message_notifications"
 
+    // --- appearance: font scales (Settings -> Fonts, original keys) ---
+
+    /** Global font scale (default 1). */
+    fun fontScaleGlobal(context: Context): Float {
+        val raw = prefs.getString(
+            context.getString(R.string.pref_appearance_fontscale_global_key), null
+        )
+        return UiHelpers.resolveFontScale(raw, null)
+    }
+
+    /** Per-category scale; "-1" (use global) and invalid values fall back. */
+    fun fontScaleFor(context: Context, keyRes: Int): Float {
+        val raw = prefs.getString(context.getString(keyRes), null)
+        val globalRaw = prefs.getString(
+            context.getString(R.string.pref_appearance_fontscale_global_key), null
+        )
+        return UiHelpers.resolveFontScale(raw, globalRaw)
+    }
+
+    /** Snapshot of every category scale, for change detection on resume. */
+    fun allFontScales(context: Context): List<Float> = listOf(
+        fontScaleGlobal(context),
+        fontScaleFor(context, R.string.pref_appearance_fontscale_posts_key),
+        fontScaleFor(context, R.string.pref_appearance_fontscale_post_subtitles_key),
+        fontScaleFor(context, R.string.pref_appearance_fontscale_post_header_titles_key),
+        fontScaleFor(context, R.string.pref_appearance_fontscale_post_header_subtitles_key),
+        fontScaleFor(context, R.string.pref_appearance_fontscale_comment_headers_key),
+        fontScaleFor(context, R.string.pref_appearance_fontscale_bodytext_key),
+        fontScaleFor(context, R.string.pref_appearance_fontscale_linkbuttons_key)
+    )
+
     val deviceId: String
         get() = prefs.getString(KEY_DEVICE_ID, null) ?: "DO_NOT_TRACK_THIS_DEVICE"
 

@@ -6,6 +6,9 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.TextView
+import android.util.TypedValue
+import androidx.core.content.ContextCompat
+import androidx.core.graphics.drawable.DrawableCompat
 import androidx.recyclerview.widget.RecyclerView
 import org.json.JSONObject
 import org.quantumbadger.redreader.ImageLoader
@@ -65,6 +68,27 @@ class PostAdapter(
         val post = posts[position]
         val context = holder.itemView.context
         val showNsfw = Prefs.showNsfw(context)
+
+        // Font-scale settings (Settings -> Fonts), applied per category.
+        holder.title.setTextSize(
+            TypedValue.COMPLEX_UNIT_SP,
+            14f * Prefs.fontScaleFor(context, R.string.pref_appearance_fontscale_posts_key)
+        )
+        holder.subtitle.setTextSize(
+            TypedValue.COMPLEX_UNIT_SP,
+            12f * Prefs.fontScaleFor(context, R.string.pref_appearance_fontscale_post_subtitles_key)
+        )
+        holder.selftext.setTextSize(
+            TypedValue.COMPLEX_UNIT_SP,
+            13f * Prefs.fontScaleFor(context, R.string.pref_appearance_fontscale_bodytext_key)
+        )
+        val linkScale = Prefs.fontScaleFor(
+            context, R.string.pref_appearance_fontscale_linkbuttons_key
+        )
+        holder.voteUp.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f * linkScale)
+        holder.voteDown.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f * linkScale)
+        holder.scoreText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f * linkScale)
+        holder.commentsText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f * linkScale)
 
         // Grid (compact) rows: zero horizontal gap — no side padding,
         // tight vertical padding; a thin divider under every card stays
@@ -171,7 +195,9 @@ class PostAdapter(
             else holder.scoreText.currentTextColor
         )
         holder.scoreText.text = UiHelpers.scoreText(post.score)
-        holder.commentsText.text = "${UiHelpers.scoreText(post.numComments.toLong())} comments"
+        // Compact affordance: [comment icon] comments (no count).
+        holder.commentsText.text = UiHelpers.commentsButtonLabel()
+        applyCommentIcon(holder, density)
 
         holder.root.setOnClickListener { callbacks.onPostClick(post) }
         holder.root.setOnLongClickListener {
@@ -186,6 +212,19 @@ class PostAdapter(
         }
         holder.commentsText.setOnClickListener { callbacks.onCommentsClick(post) }
         holder.menuBtn.setOnClickListener { callbacks.onPostMenu(post, holder.menuBtn) }
+    }
+
+    /** Speech-bubble icon before the comments label, tinted to its color. */
+    private fun applyCommentIcon(holder: PostViewHolder, density: Float) {
+        val drawable = ContextCompat.getDrawable(
+            holder.itemView.context, R.drawable.ic_comment
+        ) ?: return
+        val wrapped = DrawableCompat.wrap(drawable)
+        DrawableCompat.setTint(wrapped, holder.commentsText.currentTextColor)
+        val size = (14 * density).toInt().coerceAtLeast(1)
+        wrapped.setBounds(0, 0, size, size)
+        holder.commentsText.setCompoundDrawablesRelative(wrapped, null, null, null)
+        holder.commentsText.compoundDrawablePadding = (4 * density).toInt()
     }
 
     /** Chosen thumbnail URL plus its source dimensions (0 = unknown). */

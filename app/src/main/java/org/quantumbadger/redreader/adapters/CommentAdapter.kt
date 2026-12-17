@@ -1,6 +1,12 @@
 package org.quantumbadger.redreader.adapters
 
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorFilter
+import android.graphics.Paint
+import android.graphics.PixelFormat
+import android.graphics.drawable.Drawable
+import android.util.TypedValue
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -155,6 +161,28 @@ class CommentAdapter(private val callbacks: Callbacks) :
 
     private fun bindHeader(holder: HeaderHolder, post: RustPost) {
         val context = holder.itemView.context
+        // Font-scale settings (Settings -> Fonts), applied per category.
+        holder.title.setTextSize(
+            TypedValue.COMPLEX_UNIT_SP,
+            18f * Prefs.fontScaleFor(context, R.string.pref_appearance_fontscale_post_header_titles_key)
+        )
+        holder.meta.setTextSize(
+            TypedValue.COMPLEX_UNIT_SP,
+            12f * Prefs.fontScaleFor(context, R.string.pref_appearance_fontscale_post_header_subtitles_key)
+        )
+        holder.selftext.setTextSize(
+            TypedValue.COMPLEX_UNIT_SP,
+            14f * Prefs.fontScaleFor(context, R.string.pref_appearance_fontscale_bodytext_key)
+        )
+        val linkScale = Prefs.fontScaleFor(
+            context, R.string.pref_appearance_fontscale_linkbuttons_key
+        )
+        holder.linkButton.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f * linkScale)
+        holder.imageButton.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f * linkScale)
+        holder.voteUp.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f * linkScale)
+        holder.voteDown.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f * linkScale)
+        holder.score.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f * linkScale)
+        holder.reply.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f * linkScale)
         holder.title.text = post.title
         holder.meta.text = buildString {
             append("u/").append(post.author)
@@ -206,9 +234,15 @@ class CommentAdapter(private val callbacks: Callbacks) :
 
     private fun bindComment(holder: CommentHolder, comment: RustComment) {
         val context = holder.itemView.context
-        val indentPx = (comment.depth * 14 * context.resources.displayMetrics.density).toInt()
-        holder.indent.layoutParams.width = indentPx
-        holder.indent.requestLayout()
+        holder.header.setTextSize(
+            TypedValue.COMPLEX_UNIT_SP,
+            12f * Prefs.fontScaleFor(context, R.string.pref_appearance_fontscale_comment_headers_key)
+        )
+        holder.body.setTextSize(
+            TypedValue.COMPLEX_UNIT_SP,
+            14f * Prefs.fontScaleFor(context, R.string.pref_appearance_fontscale_bodytext_key)
+        )
+        applyIndent(holder.indent, comment.depth, context)
 
         val headerText = buildString {
             append(comment.author)
@@ -258,9 +292,15 @@ class CommentAdapter(private val callbacks: Callbacks) :
 
     private fun bindMore(holder: MoreHolder, more: RustMore, position: Int) {
         val context = holder.itemView.context
-        val indentPx = (more.depth * 14 * context.resources.displayMetrics.density).toInt()
-        holder.indent.layoutParams.width = indentPx
-        holder.indent.requestLayout()
+        holder.header.setTextSize(
+            TypedValue.COMPLEX_UNIT_SP,
+            12f * Prefs.fontScaleFor(context, R.string.pref_appearance_fontscale_comment_headers_key)
+        )
+        holder.body.setTextSize(
+            TypedValue.COMPLEX_UNIT_SP,
+            14f * Prefs.fontScaleFor(context, R.string.pref_appearance_fontscale_bodytext_key)
+        )
+        applyIndent(holder.indent, more.depth, context)
         holder.header.text = "Load more comments"
         holder.header.setTextColor(Color.parseColor("#99CCFF"))
         holder.body.text = "(${more.count} more)"
@@ -268,4 +308,56 @@ class CommentAdapter(private val callbacks: Callbacks) :
         holder.root.setOnClickListener { callbacks.onMoreClick(more, position) }
     }
 
+    /** Thin color-coded guide lines instead of a solid indent block. */
+    private fun applyIndent(indent: View, depth: Int, context: android.content.Context) {
+        val stepPx = (12 * context.resources.displayMetrics.density).toInt().coerceAtLeast(1)
+        indent.layoutParams.width = depth.coerceAtLeast(0) * stepPx
+        indent.background =
+            if (depth > 0) DepthLinesDrawable(depth, stepPx.toFloat()) else null
+        indent.requestLayout()
+    }
+}
+
+/**
+ * One thin vertical line per nesting level, centered in its 12dp step,
+ * colors cycling through a fixed palette so levels are distinguishable.
+ */
+private class DepthLinesDrawable(
+    private val depth: Int,
+    private val stepPx: Float
+) : Drawable() {
+
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    override fun draw(canvas: Canvas) {
+        if (depth <= 0) return
+        val lineWidth = (stepPx * 0.18f).coerceAtLeast(1f)
+        val height = bounds.height().toFloat()
+        for (level in 0 until depth) {
+            paint.color = PALETTE[level % PALETTE.size]
+            val cx = (level + 0.5f) * stepPx
+            canvas.drawRect(cx - lineWidth / 2f, 0f, cx + lineWidth / 2f, height, paint)
+        }
+    }
+
+    override fun setAlpha(alpha: Int) {
+        paint.alpha = alpha
+    }
+
+    override fun setColorFilter(colorFilter: ColorFilter?) {
+        paint.colorFilter = colorFilter
+    }
+
+    override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+
+    companion object {
+        private val PALETTE = intArrayOf(
+            0xFFFF4500.toInt(), // orangered
+            0xFF7193FF.toInt(), // periwinkle
+            0xFF46D160.toInt(), // green
+            0xFFFFB000.toInt(), // amber
+            0xFF9B7EDE.toInt(), // violet
+            0xFF4FC3F7.toInt()  // sky
+        )
+    }
 }

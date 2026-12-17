@@ -1,9 +1,9 @@
 {
-  "version": "1.63-rust9",
-  "versionCode": 177,
-  "tag": "v1.63-rust9",
-  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.63-rust9/RedReaderRust-v1.63-rust9.apk",
+  "version": "1.63-rust10",
+  "versionCode": 178,
+  "tag": "v1.63-rust10",
+  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.63-rust10/RedReaderRust-v1.63-rust10.apk",
   "sha256": "",
   "size": 0,
-  "releaseNotes": "Fixes the video playback crash (player progress bar must be a DefaultTimeBar). Unexpected crashes and playback errors are now also written with full stacktraces to Download/redreader-rust/ (crash-*.log and a daily rolling log) for easier debugging."
+  "releaseNotes": "Videos start muted. Compact [icon] comments label and smaller post titles. Font-size settings (global + per-category) now take effect. Comment indentation is thin color-coded guide lines, and inline images/GIFs in comments now display."
 }

@@ -98,6 +98,28 @@ class ViewerHelpersTest {
     }
 
     @Test
+    fun resolveFontScaleSentinelAndFallback() {
+        // Explicit values win.
+        assertEquals(1.3f, UiHelpers.resolveFontScale("1.3", "1"), 0.001f)
+        assertEquals(0.8f, UiHelpers.resolveFontScale("0.8", "1.3"), 0.001f)
+        // "-1" (use global) falls back to the global value.
+        assertEquals(1.3f, UiHelpers.resolveFontScale("-1", "1.3"), 0.001f)
+        assertEquals(1.3f, UiHelpers.resolveFontScale(null, "1.3"), 0.001f)
+        // Invalid/empty everything defaults to 1.
+        assertEquals(1f, UiHelpers.resolveFontScale(null, null), 0.001f)
+        assertEquals(1f, UiHelpers.resolveFontScale("bogus", "-1"), 0.001f)
+        assertEquals(1f, UiHelpers.resolveFontScale("", ""), 0.001f)
+        assertEquals(1f, UiHelpers.resolveFontScale("0", "0"), 0.001f)
+        // Whitespace tolerated, extremes pass through.
+        assertEquals(2f, UiHelpers.resolveFontScale(" 2 ", "1"), 0.001f)
+    }
+
+    @Test
+    fun commentsButtonLabelIsCompact() {
+        assertEquals("comments", UiHelpers.commentsButtonLabel())
+    }
+
+    @Test
     fun dashUrlAndGalleryDimsParseFromJson() {
         val json = JSONObject(
             """

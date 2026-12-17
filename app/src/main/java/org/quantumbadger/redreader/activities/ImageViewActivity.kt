@@ -415,7 +415,7 @@ class ImageViewActivity : BaseActivity() {
                     .setMimeType(MimeTypes.APPLICATION_MPD)
                     .build()
             )
-            player.volume = 1f
+            player.volume = 0f // Start muted; the controller toggle unmutes.
             player.playWhenReady = true
             player.prepare()
             progress.visibility = View.VISIBLE

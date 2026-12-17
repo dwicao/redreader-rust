@@ -1,8 +1,19 @@
 package org.quantumbadger.redreader
 
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.ClipData
+import android.content.res.Resources
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ImageDecoder
+import android.graphics.Movie
+import android.graphics.PixelFormat
+import android.graphics.drawable.AnimatedImageDrawable
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.Drawable
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
@@ -11,6 +22,8 @@ import android.os.Build
 import android.text.Html
 import android.text.SpannableStringBuilder
 import android.text.Spanned
+import android.text.style.ClickableSpan
+import android.text.style.ImageSpan
 import android.text.method.LinkMovementMethod
 import android.text.style.URLSpan
 import android.view.View
@@ -26,7 +39,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import org.quantumbadger.redreader.activities.ImageViewActivity
 import java.io.File
+import java.nio.ByteBuffer
 
 /** Small UI utilities shared by the activities (shell-side helpers). */
 object UiHelpers {
@@ -130,6 +145,22 @@ object UiHelpers {
 
     const val PREFETCH_MIN_ITEMS = 12
 
+    /** Compact comments affordance label (icon is a compound drawable). */
+    fun commentsButtonLabel(): String = "comments"
+
+    /**
+     * Resolve a font-scale preference value: the per-category raw value
+     * (stored as a float string, "-1" = use global), falling back to the
+     * global raw value, then to 1.0. Pure function for unit tests.
+     */
+    fun resolveFontScale(raw: String?, globalRaw: String?): Float {
+        fun parse(value: String?): Float? {
+            val parsed = value?.trim()?.toFloatOrNull() ?: return null
+            return if (parsed > 0f && parsed != -1f) parsed else null
+        }
+        return parse(raw) ?: parse(globalRaw) ?: 1f
+    }
+
     fun copyToClipboard(context: Context, label: String, text: String) {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
@@ -187,11 +218,12 @@ object UiHelpers {
     }
 
     fun setHtmlText(context: Context, textView: TextView, html: String) {
+        val imageGetter = InlineImageGetter(context, textView)
         val spanned: Spanned = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            Html.fromHtml(html, Html.FROM_HTML_MODE_COMPACT)
+            Html.fromHtml(html, Html.FROM_HTML_MODE_COMPACT, imageGetter, null)
         } else {
             @Suppress("DEPRECATION")
-            Html.fromHtml(html)
+            Html.fromHtml(html, imageGetter, null)
         }
         // Re-route URLSpans through the in-app link handler.
         val editable = SpannableStringBuilder(spanned)
@@ -213,8 +245,149 @@ object UiHelpers {
             }
             editable.setSpan(clickable, start, end, flags)
         }
+        // Inline images open in the full viewer when tapped.
+        val imageSpans = editable.getSpans(0, editable.length, ImageSpan::class.java)
+        for (span in imageSpans) {
+            val start = editable.getSpanStart(span)
+            val end = editable.getSpanEnd(span)
+            val flags = editable.getSpanFlags(span)
+            val source = span.source ?: continue
+            val clickable = object : ClickableSpan() {
+                override fun onClick(widget: View) {
+                    context.startActivity(ImageViewActivity.intent(context, source, ""))
+                }
+                override fun updateDrawState(ds: android.text.TextPaint) {}
+            }
+            editable.setSpan(clickable, start, end, flags)
+        }
         textView.text = editable
         textView.movementMethod = LinkMovementMethod.getInstance()
+    }
+
+    /**
+     * Wrapper whose inner drawable arrives asynchronously; bounds are
+     * tracked here so the span relayouts with the real aspect once the
+     * image decodes. Initially a one-line placeholder.
+     */
+    private class InlineImageDrawable : Drawable() {
+        private var inner: Drawable? = ColorDrawable(Color.TRANSPARENT)
+        private var w: Int = 0
+        private var h: Int = 0
+
+        fun setInner(drawable: Drawable) {
+            inner = drawable
+            drawable.setBounds(0, 0, w, h)
+            invalidateSelf()
+        }
+
+        override fun setBounds(left: Int, top: Int, right: Int, bottom: Int) {
+            super.setBounds(left, top, right, bottom)
+            w = right - left
+            h = bottom - top
+            inner?.setBounds(0, 0, w, h)
+        }
+
+        override fun draw(canvas: Canvas) {
+            inner?.draw(canvas)
+        }
+
+        override fun setAlpha(alpha: Int) {
+            inner?.alpha = alpha
+        }
+
+        override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) {
+            inner?.colorFilter = colorFilter
+        }
+
+        override fun getOpacity(): Int = inner?.opacity ?: PixelFormat.TRANSLUCENT
+
+        override fun getIntrinsicWidth(): Int = w
+        override fun getIntrinsicHeight(): Int = h
+    }
+
+    /**
+     * Loads `<img>` sources for Html.fromHtml off the main thread and
+     * swaps decoded drawables into their spans. GIFs animate via
+     * AnimatedImageDrawable on API 28+ (static Movie frame below).
+     * Completion is guarded by span identity so a recycled holder can
+     * never receive another row's image.
+     */
+    private inner class InlineImageGetter(
+        context: Context,
+        private val textView: TextView
+    ) : Html.ImageGetter {
+
+        private val appContext: Context = context.applicationContext
+
+        private fun targetWidthPx(): Int {
+            val viewWidth = textView.width
+            if (viewWidth > 0) return viewWidth
+            val screen = appContext.resources.displayMetrics.widthPixels
+            val margins = (48 * appContext.resources.displayMetrics.density).toInt()
+            return (screen - margins).coerceAtLeast(1)
+        }
+
+        override fun getDrawable(source: String?): Drawable {
+            val targetWidth = targetWidthPx()
+            val lineHeight = (16 * appContext.resources.displayMetrics.density)
+                .toInt().coerceAtLeast(1)
+            val wrapped = InlineImageDrawable()
+            wrapped.setBounds(0, 0, targetWidth, lineHeight)
+            if (!source.isNullOrEmpty()) {
+                kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        val bytes = ImageLoader.downloadBytes(appContext, source)
+                            ?: return@launch
+                        val decoded = decodeInline(source, bytes, targetWidth)
+                            ?: return@launch
+                        withContext(Dispatchers.Main) {
+                            val current = textView.text as? Spanned ?: return@withContext
+                            val spans = current.getSpans(
+                                0, current.length, ImageSpan::class.java
+                            )
+                            if (spans.any { it.drawable === wrapped }) {
+                                val iw = decoded.intrinsicWidth
+                                val ih = decoded.intrinsicHeight
+                                if (iw > 0 && ih > 0) {
+                                    val scaledHeight =
+                                        (ih.toFloat() * targetWidth / iw).toInt().coerceAtLeast(1)
+                                    wrapped.setBounds(0, 0, targetWidth, scaledHeight)
+                                }
+                                wrapped.setInner(decoded)
+                                textView.text = textView.text
+                            }
+                        }
+                    } catch (e: Exception) {
+                        android.util.Log.w("UiHelpers", "Inline image failed: $source", e)
+                    }
+                }
+            }
+            return wrapped
+        }
+
+        @SuppressLint("NewApi")
+        private fun decodeInline(source: String, bytes: ByteArray, targetWidth: Int): Drawable? {
+            val isGif = isGifUrl(source) ||
+                (bytes.size > 6 && bytes[0] == 'G'.code.toByte() &&
+                    bytes[1] == 'I'.code.toByte() && bytes[2] == 'F'.code.toByte())
+            if (isGif) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    val drawable = ImageDecoder.decodeDrawable(
+                        ImageDecoder.createSource(ByteBuffer.wrap(bytes))
+                    )
+                    (drawable as? AnimatedImageDrawable)?.let {
+                        it.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
+                        it.start()
+                    }
+                    return drawable
+                }
+                @Suppress("DEPRECATION")
+                return Movie.decodeByteArray(bytes, 0, bytes.size)
+            }
+            val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
+            val resources: Resources = appContext.resources
+            return BitmapDrawable(resources, bitmap)
+        }
     }
 
     fun markdownHtmlDocument(bodyHtmlFragment: String, dark: Boolean): String {

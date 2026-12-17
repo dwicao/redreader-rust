@@ -50,6 +50,7 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
     protected var afterCursor: String? = null
     protected var loading: Boolean = false
     protected var columns: Int = 1
+    private var fontScaleSnapshot: List<Float> = emptyList()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -74,6 +75,7 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
         columns = Prefs.postLayoutColumns(this)
         postAdapter.compact = columns > 1 && !useCommentsAdapter()
         postAdapter.spanCount = columns.coerceAtLeast(1)
+        fontScaleSnapshot = Prefs.allFontScales(this)
         // Staggered grid for multi-column: each column stacks independently
         // with no row-alignment gap under shorter cards.
         list.layoutManager = if (columns > 1 && !useCommentsAdapter()) {
@@ -120,6 +122,13 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
 
     override fun onResume() {
         super.onResume()
+        // Re-apply font scales changed in Settings while this screen was away.
+        val newFontScales = Prefs.allFontScales(this)
+        if (newFontScales != fontScaleSnapshot) {
+            fontScaleSnapshot = newFontScales
+            postAdapter.notifyDataSetChanged()
+            commentAdapter?.notifyDataSetChanged()
+        }
         // Re-apply the post-layout preference when returning from Settings.
         val newColumns = Prefs.postLayoutColumns(this)
         if (newColumns != columns && !useCommentsAdapter()) {
