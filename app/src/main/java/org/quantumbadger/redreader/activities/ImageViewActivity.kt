@@ -63,13 +63,60 @@ class ImageViewActivity : BaseActivity() {
                 UiHelpers.toast(this, "No image URL")
                 finish()
             }
-            imageUrl.endsWith(".mp4", true) || imageUrl.endsWith(".webm", true) -> {
-                UiHelpers.openExternal(this, imageUrl)
-                finish()
-            }
+            imageUrl.endsWith(".mp4", true) || imageUrl.endsWith(".webm", true) -> showVideo()
             imageUrl.endsWith(".gif", true) -> showGif()
             else -> showBitmap()
         }
+    }
+
+    private var videoErrorHandled = false
+
+    /**
+     * In-app HTML5 video playback (mp4/webm, and Reddit GIFs which arrive
+     * as mp4 variants). Muted autoplay with native controls for unmute.
+     * Falls back to the browser exactly once if the page itself fails.
+     */
+    private fun showVideo() {
+        imageView.visibility = View.GONE
+        webView.visibility = View.VISIBLE
+        webView.settings.javaScriptEnabled = true
+        webView.settings.mediaPlaybackRequiresUserGesture = false
+        webView.webViewClient = object : WebViewClient() {
+            override fun onPageFinished(view: WebView?, url: String?) {
+                progress.visibility = View.GONE
+            }
+
+            override fun onReceivedError(
+                view: WebView?,
+                request: android.webkit.WebResourceRequest?,
+                error: android.webkit.WebResourceError?
+            ) {
+                super.onReceivedError(view, request, error)
+                if (request?.isForMainFrame == true && !videoErrorHandled) {
+                    videoErrorHandled = true
+                    progress.visibility = View.GONE
+                    UiHelpers.toast(this@ImageViewActivity, "Video failed to load here, opening in browser")
+                    UiHelpers.openExternal(this@ImageViewActivity, imageUrl)
+                }
+            }
+        }
+        webView.setOnLongClickListener {
+            showImageMenu()
+            true
+        }
+        val mime = if (imageUrl.endsWith(".webm", true)) "video/webm" else "video/mp4"
+        val html = """
+            <!DOCTYPE html><html><head>
+            <meta name="viewport" content="width=device-width, initial-scale=1"/>
+            <style>html,body{margin:0;height:100%;background:#000}
+            video{width:100%;height:100%;object-fit:contain;background:#000}</style>
+            </head><body>
+            <video controls autoplay muted loop playsinline>
+              <source src="$imageUrl" type="$mime"/>
+            </video>
+            </body></html>
+        """.trimIndent()
+        webView.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
     }
 
     private fun showGif() {

@@ -1,9 +1,9 @@
 {
-  "version": "1.63-rust3",
-  "versionCode": 171,
-  "tag": "v1.63-rust3",
-  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.63-rust3/RedReaderRust-v1.63-rust3.apk",
+  "version": "1.63-rust4",
+  "versionCode": 172,
+  "tag": "v1.63-rust4",
+  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.63-rust4/RedReaderRust-v1.63-rust4.apk",
   "sha256": "",
   "size": 0,
-  "releaseNotes": "Thumbnails: sharp full-width images at natural aspect (no crop, no blur), chosen by column width; grid view gap is now 0."
+  "releaseNotes": "Grid view is now staggered (no gap under shorter cards); videos and GIFs play in the in-app viewer instead of opening the browser."
 }

@@ -8,9 +8,9 @@ import android.widget.PopupMenu
 import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.appcompat.widget.Toolbar
-import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import androidx.recyclerview.widget.StaggeredGridLayoutManager
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import org.json.JSONObject
 import org.quantumbadger.redreader.AccountManager
@@ -73,12 +73,15 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
 
         columns = Prefs.postLayoutColumns(this)
         postAdapter.compact = columns > 1 && !useCommentsAdapter()
-        val layoutManager: LinearLayoutManager = if (columns > 1 && !useCommentsAdapter()) {
-            GridLayoutManager(this, columns)
+        // Staggered grid for multi-column: each column stacks independently
+        // with no row-alignment gap under shorter cards.
+        list.layoutManager = if (columns > 1 && !useCommentsAdapter()) {
+            StaggeredGridLayoutManager(
+                columns, StaggeredGridLayoutManager.VERTICAL
+            )
         } else {
             LinearLayoutManager(this)
         }
-        list.layoutManager = layoutManager
         if (useCommentsAdapter()) {
             val adapter = CommentAdapter(object : CommentAdapter.Callbacks {
                 override fun onHeaderVote(post: RustPost, dir: Int) = voteOnPost(post, dir)
@@ -109,10 +112,15 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
                 if (dy <= 0 || loading) return
                 // Read the current manager (may have been swapped by the
                 // post-layout preference in onResume).
-                val currentManager =
-                    recyclerView.layoutManager as? LinearLayoutManager ?: return
+                val currentManager = recyclerView.layoutManager ?: return
                 val total = currentManager.itemCount
-                val lastVisible = currentManager.findLastVisibleItemPosition()
+                val lastVisible = when (currentManager) {
+                    is StaggeredGridLayoutManager ->
+                        currentManager.findLastVisibleItemPositions(null).maxOrNull() ?: -1
+                    is LinearLayoutManager ->
+                        currentManager.findLastVisibleItemPosition()
+                    else -> return
+                }
                 if (total > 0 && lastVisible >= total - 4 && afterCursor != null) {
                     loadNextPage()
                 }
@@ -131,7 +139,9 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
             columns = newColumns
             postAdapter.compact = columns > 1
             list.layoutManager = if (columns > 1) {
-                GridLayoutManager(this, columns)
+                StaggeredGridLayoutManager(
+                    columns, StaggeredGridLayoutManager.VERTICAL
+                )
             } else {
                 LinearLayoutManager(this)
             }
@@ -359,12 +369,13 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
     protected fun openImage(post: RustPost) {
         when {
             post.isGallery -> startActivity(AlbumListingActivity.intent(this, post = post))
-            post.mediaVideoUrl.isNotEmpty() || post.isVideo -> {
-                UiHelpers.openExternal(this, post.findUrl)
-            }
-            post.findUrl.endsWith(".mp4", ignoreCase = true) ||
-                post.findUrl.endsWith(".webm", ignoreCase = true) -> {
-                UiHelpers.openExternal(this, post.findUrl)
+            // Videos and GIFs (Reddit serves GIFs as mp4 variants) play in
+            // the in-app viewer (HTML5 WebView), not the browser.
+            post.mediaVideoUrl.isNotEmpty() || post.isVideo ||
+                post.findUrl.endsWith(".mp4", ignoreCase = true) ||
+                post.findUrl.endsWith(".webm", ignoreCase = true) ||
+                post.findUrl.endsWith(".gif", ignoreCase = true) -> {
+                startActivity(ImageViewActivity.intent(this, post.findUrl, post.title))
             }
             else -> {
                 val url = post.displayImageUrl.ifEmpty { post.findUrl }
