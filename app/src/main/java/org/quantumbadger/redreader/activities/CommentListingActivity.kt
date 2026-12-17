@@ -201,7 +201,11 @@ open class CommentListingActivity : BaseActivity(), CommentAdapter.Callbacks {
 
     override fun onHeaderImage(post: RustPost) {
         when {
-            post.isGallery -> startActivity(AlbumListingActivity.intent(this, post = post))
+            post.isGallery -> startActivity(
+                ImageViewActivity.galleryIntent(
+                    this, UiHelpers.galleryUrls(post), 0, post.title
+                )
+            )
             // Videos/GIFs play in the in-app viewer, not the browser.
             post.mediaVideoUrl.isNotEmpty() || post.isVideo ||
                 UiHelpers.isVideoFileUrl(post.findUrl) ||

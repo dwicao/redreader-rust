@@ -1,9 +1,9 @@
 {
-  "version": "1.63-rust5",
-  "versionCode": 173,
-  "tag": "v1.63-rust5",
-  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.63-rust5/RedReaderRust-v1.63-rust5.apk",
+  "version": "1.63-rust6",
+  "versionCode": 174,
+  "tag": "v1.63-rust6",
+  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.63-rust6/RedReaderRust-v1.63-rust6.apk",
   "sha256": "",
   "size": 0,
-  "releaseNotes": "Video/GIF viewer errors are now verbose (URL, class, stacktrace); video thumbnails show a play badge; new Filter type menu (All/Text/Image/Video/GIF/Link); thin bottom separator visible in grid view."
+  "releaseNotes": "Videos now play with sound in-app (own Unmute/Mute button; muted-autoplay fallback if the WebView rejects sound autoplay, with verbose media errors). Gallery posts open a sliding full-screen viewer with a [1/4] position indicator bottom-right (also on the card thumbnail); album grid cells show natural aspect instead of cropped."
 }

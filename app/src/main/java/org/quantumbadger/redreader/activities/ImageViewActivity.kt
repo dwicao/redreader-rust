@@ -11,11 +11,15 @@ import android.view.MenuItem
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.View
+import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Button
 import android.widget.ImageView
 import android.widget.PopupMenu
 import android.widget.ProgressBar
+import android.widget.TextView
+import kotlin.math.abs
 import org.quantumbadger.redreader.BaseActivity
 import org.quantumbadger.redreader.ImageLoader
 import org.quantumbadger.redreader.LinkHandler
@@ -23,18 +27,24 @@ import org.quantumbadger.redreader.R
 import org.quantumbadger.redreader.UiHelpers
 
 /**
- * Full-screen image viewer with pinch-zoom/pan and double-tap reset
- * (port of ImageViewActivity; animated GIFs are shown in a WebView, videos
- * are handed to an external player).
+ * Full-screen media viewer with pinch-zoom/pan, double-tap reset and
+ * horizontal slide between gallery pages (port of ImageViewActivity;
+ * animated GIFs and videos play in a WebView HTML5 player).
  */
 class ImageViewActivity : BaseActivity() {
 
     private lateinit var imageView: ImageView
     private lateinit var webView: WebView
     private lateinit var progress: ProgressBar
+    private lateinit var counterView: TextView
+    private lateinit var muteButton: Button
 
     private var imageUrl: String = ""
     private var title: String = ""
+
+    /** All pages of a gallery post (single-item list for plain media). */
+    private var galleryUrls: List<String> = emptyList()
+    private var currentIndex: Int = 0
 
     private val matrix = Matrix()
     private val displayMatrix = Matrix()
@@ -53,34 +63,184 @@ class ImageViewActivity : BaseActivity() {
         imageView = findViewById(R.id.image)
         webView = findViewById(R.id.webview)
         progress = findViewById(R.id.progress)
+        counterView = findViewById(R.id.counter)
+        muteButton = findViewById(R.id.mute_button)
+
+        val passedUrls = intent.getStringArrayListExtra(EXTRA_URLS)
+            ?.filter { it.isNotEmpty() }.orEmpty()
+        galleryUrls = if (passedUrls.isNotEmpty()) passedUrls else listOf(imageUrl)
+        currentIndex = UiHelpers.clampGalleryIndex(
+            intent.getIntExtra(EXTRA_INDEX, 0), galleryUrls.size
+        )
+
+        // Our own mute toggle: flips the HTML5 video's muted flag via JS on
+        // a real user tap (the WebView-native unmute button is unreliable).
+        muteButton.setOnClickListener {
+            webView.evaluateJavascript(
+                "(function(){var v=document.getElementById('v');" +
+                    "if(v){v.muted=!v.muted;if(!v.muted){v.volume=1;" +
+                    "var p=v.play();if(p&&p.catch)p.catch(function(){});}}})()",
+                null
+            )
+        }
 
         window.decorView.systemUiVisibility =
             View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
                 View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
 
-        when {
-            imageUrl.isEmpty() -> {
-                UiHelpers.toast(this, "No image URL")
-                finish()
-            }
-            UiHelpers.isVideoFileUrl(imageUrl) -> showVideo()
-            UiHelpers.isGifUrl(imageUrl) -> showGif()
+        if (galleryUrls.all { it.isEmpty() }) {
+            UiHelpers.toast(this, "No image URL")
+            finish()
+            return
+        }
+        loadCurrentItem()
+    }
+
+    /**
+     * Show the gallery page at [currentIndex], dispatching by media kind.
+     * Single-media intents are a one-page gallery.
+     */
+    private fun loadCurrentItem() {
+        val url = galleryUrls.getOrNull(currentIndex) ?: imageUrl
+        imageUrl = url
+        progress.visibility = View.VISIBLE
+        updateCounter()
+        when (UiHelpers.mediaKindForUrl(url)) {
+            "video" -> showVideo()
+            "gif" -> showGif()
             else -> showBitmap()
         }
     }
 
+    private fun updateCounter() {
+        counterView.text = UiHelpers.galleryIndicator(currentIndex, galleryUrls.size)
+        counterView.visibility =
+            if (galleryUrls.size > 1) View.VISIBLE else View.GONE
+    }
+
+    /** Stop any WebView playback so a previous page cannot keep sounding. */
+    private fun stopWebView() {
+        webView.stopLoading()
+        webView.loadUrl("about:blank")
+        webView.visibility = View.GONE
+    }
+
+    private fun goToPage(index: Int): Boolean {
+        val clamped = UiHelpers.clampGalleryIndex(index, galleryUrls.size)
+        if (clamped == currentIndex) return false
+        currentIndex = clamped
+        scale = 1f
+        loadCurrentItem()
+        return true
+    }
+
+    /**
+     * Horizontal fling to change gallery page. Only engages at natural
+     * zoom so pinch-zoom / pan-while-zoomed gestures are never stolen.
+     */
+    private fun handleGalleryFling(
+        e1: MotionEvent?, e2: MotionEvent, velocityX: Float, velocityY: Float
+    ): Boolean {
+        if (galleryUrls.size <= 1 || scale != 1f) return false
+        val startX = e1?.x ?: return false
+        val dx = e2.x - startX
+        val dy = e2.y - e1.y
+        if (abs(dx) < 200f || abs(dx) < abs(dy) * 1.5f || abs(velocityX) < 200f) {
+            return false
+        }
+        // Finger moved left -> next page; right -> previous page.
+        return goToPage(if (dx < 0) currentIndex + 1 else currentIndex - 1)
+    }
+
+    /** Fling detector fed from the WebView (without consuming touches). */
+    private val webFlingDetector: GestureDetector by lazy {
+        GestureDetector(
+            this,
+            object : GestureDetector.SimpleOnGestureListener() {
+                override fun onFling(
+                    e1: MotionEvent, e2: MotionEvent, velocityX: Float, velocityY: Float
+                ): Boolean = handleGalleryFling(e1, e2, velocityX, velocityY)
+            }
+        )
+    }
+
+    private fun attachWebFling() {
+        webView.setOnTouchListener { _, event ->
+            webFlingDetector.onTouchEvent(event)
+            false
+        }
+    }
+
     private var videoErrorHandled = false
+    private var mediaErrorHandled = false
+
+    /** JS bridge: media-element state and errors from the video page. */
+    private inner class VideoBridge {
+        @JavascriptInterface
+        fun onVideoEvent(msg: String) {
+            val isError = msg.startsWith("MEDIA_ERR") || msg.startsWith("JS_ERROR")
+            if (isError) {
+                android.util.Log.e("ImageViewActivity", "Video JS: $msg")
+            } else {
+                android.util.Log.d("ImageViewActivity", "Video JS: $msg")
+            }
+            runOnUiThread {
+                when {
+                    msg.startsWith("STATE muted=1") -> {
+                        muteButton.text = "Unmute"
+                        muteButton.visibility = View.VISIBLE
+                    }
+                    msg.startsWith("STATE muted=0") -> {
+                        muteButton.text = "Mute"
+                        muteButton.visibility = View.VISIBLE
+                    }
+                    msg.startsWith("MEDIA_ERR") -> showMediaError(msg)
+                    else -> Unit
+                }
+            }
+        }
+    }
+
+    /** Verbose dialog for an HTML5 media-element failure (deduped per page). */
+    private fun showMediaError(jsDetail: String) {
+        if (mediaErrorHandled || isFinishing || isDestroyed) return
+        mediaErrorHandled = true
+        progress.visibility = View.GONE
+        val detail = buildString {
+            append("URL: ").append(imageUrl).append("\n\n")
+            append(jsDetail).append("\n\n")
+            append("Media error codes: 1=aborted 2=network 3=decode 4=source-not-supported")
+        }
+        android.util.Log.e("ImageViewActivity", "Video media failed\n$detail")
+        androidx.appcompat.app.AlertDialog.Builder(this@ImageViewActivity)
+            .setTitle("Video failed to play")
+            .setMessage(detail)
+            .setPositiveButton("Open in browser") { _, _ ->
+                UiHelpers.openExternal(this@ImageViewActivity, imageUrl)
+            }
+            .setNegativeButton(android.R.string.ok, null)
+            .show()
+    }
 
     /**
      * In-app HTML5 video playback (mp4/webm, and Reddit GIFs which arrive
-     * as mp4 variants). Muted autoplay with native controls for unmute.
-     * Falls back to the browser exactly once if the page itself fails.
+     * as mp4 variants). Tries unmuted autoplay first; if the WebView
+     * rejects it, falls back to muted autoplay and shows our own unmute
+     * button (tapping it is a user gesture, so sound is then allowed).
+     * Native page errors still fall back to the browser exactly once.
      */
     private fun showVideo() {
+        videoErrorHandled = false
+        mediaErrorHandled = false
         imageView.visibility = View.GONE
         webView.visibility = View.VISIBLE
+        muteButton.text = "Unmute"
+        muteButton.visibility = View.VISIBLE
         webView.settings.javaScriptEnabled = true
         webView.settings.mediaPlaybackRequiresUserGesture = false
+        webView.removeJavascriptInterface("AndroidBridge")
+        webView.addJavascriptInterface(VideoBridge(), "AndroidBridge")
+        attachWebFling()
         webView.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView?, url: String?) {
                 progress.visibility = View.GONE
@@ -124,9 +284,40 @@ class ImageViewActivity : BaseActivity() {
             <style>html,body{margin:0;height:100%;background:#000}
             video{width:100%;height:100%;object-fit:contain;background:#000}</style>
             </head><body>
-            <video controls autoplay muted loop playsinline>
+            <video id="v" controls autoplay loop playsinline>
               <source src="$imageUrl" type="$mime"/>
             </video>
+            <script>
+            var v=document.getElementById('v');
+            function bridge(msg){try{AndroidBridge.onVideoEvent(msg);}catch(e){}}
+            function sync(){bridge('STATE muted='+(v.muted?'1':'0')+' paused='+(v.paused?'1':'0'));}
+            ['play','pause','volumechange','canplay','playing'].forEach(function(ev){v.addEventListener(ev,sync);});
+            function mediaErr(where){
+              var err=v.error;
+              var s=v.querySelector('source');
+              bridge('MEDIA_ERR where='+where+' code='+(err?err.code:'?')+' message='+(err?err.message:'')+' src='+(s?s.src:''));
+            }
+            v.addEventListener('error',function(){mediaErr('video');},true);
+            var srcEl=v.querySelector('source');
+            if(srcEl){srcEl.addEventListener('error',function(){mediaErr('source');});}
+            window.addEventListener('error',function(e){bridge('JS_ERROR '+(e.message||''));});
+            var p;
+            try{p=v.play();}catch(e){
+              v.muted=true;
+              var p0=v.play();
+              if(p0&&p0.catch)p0.catch(function(){});
+              bridge('AUTOPLAY_MUTED_FALLBACK sync '+(e&&e.message?e.message:''));
+            }
+            if(p&&p.catch){
+              p.catch(function(e){
+                v.muted=true;
+                var p2=v.play();
+                if(p2&&p2.catch)p2.catch(function(){});
+                bridge('AUTOPLAY_MUTED_FALLBACK '+((e&&e.name)?e.name+' ':'')+(e?e.message:''));
+              });
+            }
+            sync();
+            </script>
             </body></html>
         """.trimIndent()
         webView.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
@@ -135,7 +326,9 @@ class ImageViewActivity : BaseActivity() {
     private fun showGif() {
         imageView.visibility = View.GONE
         webView.visibility = View.VISIBLE
+        muteButton.visibility = View.GONE
         webView.settings.javaScriptEnabled = false
+        attachWebFling()
         webView.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView?, url: String?) {
                 progress.visibility = View.GONE
@@ -156,11 +349,15 @@ class ImageViewActivity : BaseActivity() {
     }
 
     private fun showBitmap() {
-        webView.visibility = View.GONE
+        stopWebView()
+        muteButton.visibility = View.GONE
         imageView.visibility = View.VISIBLE
+        val loadUrl = imageUrl
         apiCall(
-            block = { ImageLoader.loadBitmap(this, imageUrl, 4096) },
+            block = { ImageLoader.loadBitmap(this, loadUrl, 4096) },
             ui = { bitmap ->
+                // A slide may have moved to another page while loading.
+                if (loadUrl != imageUrl) return@apiCall
                 progress.visibility = View.GONE
                 if (bitmap != null) {
                     imageView.setImageBitmap(bitmap)
@@ -175,6 +372,7 @@ class ImageViewActivity : BaseActivity() {
                 }
             },
             onError = { e ->
+                if (loadUrl != imageUrl) return@apiCall
                 progress.visibility = View.GONE
                 val detail = errorDetail(e.message ?: "Unknown error", e)
                 android.util.Log.e("ImageViewActivity", "Image load failed\n$detail", e)
@@ -237,6 +435,9 @@ class ImageViewActivity : BaseActivity() {
                     toggleBars()
                     return true
                 }
+                override fun onFling(
+                    e1: MotionEvent, e2: MotionEvent, velocityX: Float, velocityY: Float
+                ): Boolean = handleGalleryFling(e1, e2, velocityX, velocityY)
             }
         )
         imageView.setOnTouchListener { _, event ->
@@ -356,10 +557,22 @@ class ImageViewActivity : BaseActivity() {
 
         const val EXTRA_URL = "url"
         const val EXTRA_TITLE = "title"
+        const val EXTRA_URLS = "urls"
+        const val EXTRA_INDEX = "index"
 
         fun intent(context: Context, url: String, title: String): Intent =
             Intent(context, ImageViewActivity::class.java)
                 .putExtra(EXTRA_URL, url)
+                .putExtra(EXTRA_TITLE, title)
+
+        /** Sliding gallery viewer: all [urls], starting at [index]. */
+        fun galleryIntent(
+            context: Context, urls: List<String>, index: Int, title: String
+        ): Intent =
+            Intent(context, ImageViewActivity::class.java)
+                .putExtra(EXTRA_URL, urls.getOrNull(index).orEmpty())
+                .putStringArrayListExtra(EXTRA_URLS, ArrayList(urls))
+                .putExtra(EXTRA_INDEX, index)
                 .putExtra(EXTRA_TITLE, title)
     }
 }

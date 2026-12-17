@@ -65,9 +65,9 @@ class AlbumListingActivity : BaseActivity() {
                 supportActionBar?.title = post.title
                 val urls = post.galleryItems.map { it.url }
                 list.adapter = AlbumAdapter(urls, post.title) { index ->
-                    val item = post.galleryItems[index]
+                    // Sliding viewer with the full list, starting at the tap.
                     startActivity(
-                        ImageViewActivity.intent(this, item.url, item.caption.ifEmpty { post.title })
+                        ImageViewActivity.galleryIntent(this, urls, index, post.title)
                     )
                 }
             },

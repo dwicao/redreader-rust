@@ -75,6 +75,27 @@ object UiHelpers {
     fun isWebmUrl(url: String): Boolean =
         stripQuery(url).lowercase().endsWith(".webm")
 
+    /** Media kind for one viewer page: "video" | "gif" | "image". */
+    fun mediaKindForUrl(url: String): String = when {
+        isVideoFileUrl(url) -> "video"
+        isGifUrl(url) -> "gif"
+        else -> "image"
+    }
+
+    /** Clamp a gallery page index into [0, total-1]; 0 when there are no pages. */
+    fun clampGalleryIndex(index: Int, total: Int): Int =
+        if (total <= 0) 0 else index.coerceIn(0, total - 1)
+
+    /** Gallery position badge, e.g. "[1/4]"; empty when there are no pages. */
+    fun galleryIndicator(index: Int, total: Int): String {
+        if (total <= 0) return ""
+        return "[${clampGalleryIndex(index, total) + 1}/$total]"
+    }
+
+    /** Direct image URLs of a gallery post, in order, empties dropped. */
+    fun galleryUrls(post: RustPost): List<String> =
+        post.galleryItems.map { it.url }.filter { it.isNotEmpty() }
+
     fun copyToClipboard(context: Context, label: String, text: String) {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.setPrimaryClip(ClipData.newPlainText(label, text))

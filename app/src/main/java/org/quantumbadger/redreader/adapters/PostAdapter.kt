@@ -41,6 +41,7 @@ class PostAdapter(
         val thumbContainer: View = view.findViewById(R.id.thumb_container)
         val thumb: ImageView = view.findViewById(R.id.thumb)
         val playBadge: ImageView = view.findViewById(R.id.play_badge)
+        val galleryBadge: TextView = view.findViewById(R.id.gallery_badge)
         val voteUp: TextView = view.findViewById(R.id.vote_up)
         val voteDown: TextView = view.findViewById(R.id.vote_down)
         val scoreText: TextView = view.findViewById(R.id.score_text)
@@ -122,6 +123,14 @@ class PostAdapter(
                 UiHelpers.isGifUrl(post.url) ||
                 UiHelpers.isGifUrl(post.findUrl)
             holder.playBadge.visibility = if (showPlayBadge) View.VISIBLE else View.GONE
+            // Gallery position badge [1/n] at the thumbnail's bottom-right.
+            val galleryCount = UiHelpers.galleryUrls(post).size
+            if (galleryCount > 1) {
+                holder.galleryBadge.text = UiHelpers.galleryIndicator(0, galleryCount)
+                holder.galleryBadge.visibility = View.VISIBLE
+            } else {
+                holder.galleryBadge.visibility = View.GONE
+            }
         } else {
             holder.thumbContainer.visibility = View.GONE
             holder.thumb.tag = null

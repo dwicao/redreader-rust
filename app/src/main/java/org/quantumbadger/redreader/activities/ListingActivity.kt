@@ -383,7 +383,13 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
 
     protected fun openImage(post: RustPost) {
         when {
-            post.isGallery -> startActivity(AlbumListingActivity.intent(this, post = post))
+            // Gallery opens the sliding viewer directly (grid stays in the
+            // post menu as "View gallery").
+            post.isGallery -> startActivity(
+                ImageViewActivity.galleryIntent(
+                    this, UiHelpers.galleryUrls(post), 0, post.title
+                )
+            )
             // Videos and GIFs (Reddit serves GIFs as mp4 variants) play in
             // the in-app viewer (HTML5 WebView), not the browser.
             post.mediaVideoUrl.isNotEmpty() || post.isVideo ||
@@ -467,7 +473,8 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
             when (item.itemId) {
                 1 -> onPostClick(post)
                 2 -> LinkHandler.open(this, post.findUrl)
-                3, 4 -> openImage(post)
+                3 -> startActivity(AlbumListingActivity.intent(this, post = post))
+                4 -> openImage(post)
                 5 -> toggleSave(post)
                 6 -> hidePost(post)
                 7 -> UiHelpers.shareText(this, "https://www.reddit.com${post.permalink}")
