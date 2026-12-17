@@ -158,7 +158,7 @@ class ImageViewActivity : BaseActivity() {
             this,
             object : GestureDetector.SimpleOnGestureListener() {
                 override fun onFling(
-                    e1: MotionEvent, e2: MotionEvent, velocityX: Float, velocityY: Float
+                    e1: MotionEvent?, e2: MotionEvent, velocityX: Float, velocityY: Float
                 ): Boolean = handleGalleryFling(e1, e2, velocityX, velocityY)
             }
         )
@@ -436,7 +436,7 @@ class ImageViewActivity : BaseActivity() {
                     return true
                 }
                 override fun onFling(
-                    e1: MotionEvent, e2: MotionEvent, velocityX: Float, velocityY: Float
+                    e1: MotionEvent?, e2: MotionEvent, velocityX: Float, velocityY: Float
                 ): Boolean = handleGalleryFling(e1, e2, velocityX, velocityY)
             }
         )
