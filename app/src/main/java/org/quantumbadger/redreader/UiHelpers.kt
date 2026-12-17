@@ -335,9 +335,17 @@ object UiHelpers {
      * text (links routed back through the in-app [LinkHandler]).
      */
     fun setBodyText(context: Context, textView: TextView, markdown: String) {
-        val html = RustCore.callString(
+        setHtmlText(context, textView, markdownHtml(markdown))
+    }
+
+    /** Markdown -> HTML via the Rust core (cacheable by callers). */
+    fun markdownHtml(markdown: String): String =
+        RustCore.callString(
             "markdown.to_html", JSONObject().put("text", markdown), "html"
         )
+
+    /** Render pre-computed HTML (e.g. from an adapter cache) into a TextView. */
+    fun setBodyHtml(context: Context, textView: TextView, html: String) {
         setHtmlText(context, textView, html)
     }
 

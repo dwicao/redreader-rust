@@ -401,11 +401,256 @@ fn resolve_url(url: &str) -> String {
     }
 }
 
-/// Convert Reddit markdown to plain text (markup stripped, links rendered as
-/// `label (url)` when they differ).
+/// Convert Reddit markdown to plain text (markup stripped; links keep
+/// only their label, images emit nothing — matching the previous
+/// markdown->HTML->text pipeline exactly, without building the HTML).
+/// Called at parse time for every post's selftext preview, so avoiding
+/// the intermediate HTML string matters on large listings.
 pub fn markdown_to_text(md: &str) -> String {
-    let html = markdown_to_html(md);
-    html_to_text(&html)
+    let mut segments: Vec<String> = Vec::new();
+    let mut paragraph: Vec<String> = Vec::new();
+    let mut in_code_block = false;
+    let mut code_lines: Vec<String> = Vec::new();
+    let mut in_list = false;
+
+    macro_rules! flush_paragraph {
+        () => {
+            if !paragraph.is_empty() {
+                segments.push(inline_to_text(&paragraph.join(" ")));
+                paragraph.clear();
+            }
+        };
+    }
+
+    for raw_line in md.lines() {
+        let line = raw_line.trim_end();
+        if in_code_block {
+            if line.starts_with("```") {
+                segments.push(code_lines.join("\n"));
+                code_lines.clear();
+                in_code_block = false;
+            } else {
+                code_lines.push(line.to_string());
+            }
+            continue;
+        }
+        if line.starts_with("```") {
+            flush_paragraph!();
+            in_code_block = true;
+            continue;
+        }
+        if line.trim().is_empty() {
+            flush_paragraph!();
+            in_list = false;
+            continue;
+        }
+        if let Some(_level) = heading_level(line) {
+            flush_paragraph!();
+            let text = line.trim_start_matches('#').trim();
+            segments.push(inline_to_text(text));
+            continue;
+        }
+        if let Some(stripped) = line.strip_prefix('>') {
+            flush_paragraph!();
+            segments.push(inline_to_text(stripped.trim()));
+            continue;
+        }
+        if line.trim() == "---" || line.trim() == "***" || line.trim() == "___" {
+            flush_paragraph!();
+            in_list = false;
+            continue;
+        }
+        if let Some(item) = list_item_text(line) {
+            flush_paragraph!();
+            in_list = true;
+            segments.push(format!("• {}", inline_to_text(&item)));
+            continue;
+        }
+        if in_list {
+            in_list = false;
+        }
+        if line.starts_with("    ") && paragraph.is_empty() {
+            segments.push(line.trim().to_string());
+            continue;
+        }
+        paragraph.push(line.trim().to_string());
+    }
+    flush_paragraph!();
+    if in_code_block {
+        segments.push(code_lines.join("\n"));
+    }
+    collapse_plain_text(&segments.join("\n"))
+}
+
+/// Whitespace collapsing shared with the plain-text rendering: runs of
+/// spaces/tabs become one space, blank-line runs cap at two newlines,
+/// result trimmed. (No entity unescaping: direct text keeps source
+/// characters literal, mirroring the old escape/unescape round-trip.)
+fn collapse_plain_text(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut pending_space = false;
+    for c in raw.chars() {
+        if c == '\n' {
+            if !out.is_empty() && !out.ends_with('\n') {
+                out.push('\n');
+            }
+            pending_space = true;
+        } else if c.is_whitespace() {
+            if pending_space {
+                continue;
+            }
+            if !out.is_empty() && !out.ends_with('\n') && !out.ends_with(' ') {
+                out.push(' ');
+            }
+        } else {
+            pending_space = false;
+            out.push(c);
+        }
+    }
+    let mut result = String::with_capacity(out.len());
+    let mut newline_run = 0;
+    for c in out.chars() {
+        if c == '\n' {
+            newline_run += 1;
+            if newline_run <= 2 {
+                result.push(c);
+            }
+        } else {
+            newline_run = 0;
+            result.push(c);
+        }
+    }
+    result.trim().to_string()
+}
+
+/// Inline markdown -> plain text. Mirrors `inline_to_html` branch for
+/// branch: code spans keep their content, images (and direct-image
+/// links) emit nothing, links keep their label text, emphasis markers
+/// vanish keeping the inner text.
+fn inline_to_text(text: &str) -> String {
+    let mut out = String::new();
+    let chars: Vec<char> = text.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        if c == '`' {
+            if let Some(end) = find_char(&chars, i + 1, '`') {
+                out.extend(&chars[i + 1..end]);
+                i = end + 1;
+                continue;
+            }
+        }
+        // Image ![alt](url): no text.
+        if c == '!' && i + 1 < chars.len() && chars[i + 1] == '[' {
+            if let Some((_label, _url, next)) = parse_link_like(&chars, i + 1) {
+                i = next;
+                continue;
+            }
+        }
+        // Link [text](url): label only (nothing for direct-image links).
+        if c == '[' {
+            if let Some((label, url, next)) = parse_link_like(&chars, i) {
+                let href = resolve_url(&url);
+                let image_link = is_direct_image_url(&href)
+                    && (label.is_empty() || label.trim() == url.trim());
+                if !image_link {
+                    out.push_str(&inline_to_text(&label));
+                }
+                i = next;
+                continue;
+            }
+        }
+        // Autolink <https://...>: the URL itself.
+        if c == '<' {
+            let rest: String = chars[i + 1..].iter().collect();
+            if let Some(end) = rest.find('>') {
+                let url = &rest[..end];
+                if is_safe_url(url) && (url.starts_with("http") || url.starts_with("mailto")) {
+                    out.push_str(url);
+                    i += end + 2;
+                    continue;
+                }
+            }
+            out.push('<');
+            i += 1;
+            continue;
+        }
+        // Bold **text**
+        if c == '*' && i + 1 < chars.len() && chars[i + 1] == '*' {
+            let rest: String = chars[i + 2..].iter().collect();
+            if let Some(end) = rest.find("**") {
+                let inner = &rest[..end];
+                if !inner.is_empty() {
+                    out.push_str(&inline_to_text(inner));
+                    i += 2 + end + 2;
+                    continue;
+                }
+            }
+        }
+        // Italic *text* or _text_
+        if c == '*' || c == '_' {
+            if let Some(end) = find_char(&chars, i + 1, c) {
+                if end > i + 1 {
+                    let inner: String = chars[i + 1..end].iter().collect();
+                    out.push_str(&inline_to_text(&inner));
+                    i = end + 1;
+                    continue;
+                }
+            }
+        }
+        // Strikethrough ~~text~~
+        if c == '~' && i + 1 < chars.len() && chars[i + 1] == '~' {
+            let rest: String = chars[i + 2..].iter().collect();
+            if let Some(end) = rest.find("~~") {
+                let inner = &rest[..end];
+                out.push_str(&inline_to_text(inner));
+                i += 2 + end + 2;
+                continue;
+            }
+        }
+        // Superscript ^text / ^(multi word)
+        if c == '^' && i + 1 < chars.len() {
+            if chars[i + 1] == '(' {
+                if let Some(end) = find_char(&chars, i + 2, ')') {
+                    let inner: String = chars[i + 2..end].iter().collect();
+                    out.push_str(&inline_to_text(&inner));
+                    i = end + 1;
+                    continue;
+                }
+            } else {
+                let mut j = i + 1;
+                while j < chars.len() && !chars[j].is_whitespace() {
+                    j += 1;
+                }
+                let inner: String = chars[i + 1..j].iter().collect();
+                if !inner.is_empty() {
+                    out.push_str(&inline_to_text(&inner));
+                    i = j;
+                    continue;
+                }
+            }
+        }
+        // Bare URL: itself, unless it is a direct image (emits nothing).
+        let rest_str: String = chars[i..].iter().take(8).collect();
+        if (rest_str.starts_with("http://") || rest_str.starts_with("https://"))
+            && (i == 0 || chars[i - 1].is_whitespace())
+        {
+            let mut j = i;
+            while j < chars.len() && !chars[j].is_whitespace() && chars[j] != '<' {
+                j += 1;
+            }
+            let url: String = chars[i..j].iter().collect();
+            let url = url.trim_end_matches(|c| matches!(c, '.' | ',' | ';' | ':' | '!' | '?'));
+            if !is_direct_image_url(url) {
+                out.push_str(url);
+            }
+            i += url.chars().count();
+            continue;
+        }
+        out.push(c);
+        i += 1;
+    }
+    out
 }
 
 /// Convert an HTML fragment to plain text. Block elements become newlines;
@@ -541,6 +786,45 @@ mod tests {
     #[test]
     fn md_to_text_strips() {
         assert_eq!(markdown_to_text("**bold** plain"), "bold plain");
+    }
+
+    #[test]
+    fn md_to_text_direct_blocks_and_inline() {
+        // Expectations locked to the previous markdown->HTML->text
+        // pipeline semantics (perf phase 3: direct conversion).
+        assert_eq!(markdown_to_text("# Title\n\nBody **x**"), "Title\nBody x");
+        assert_eq!(markdown_to_text("- one\n- two"), "• one\n• two");
+        assert_eq!(markdown_to_text("1. first\n2. second"), "• first\n• second");
+        assert_eq!(
+            markdown_to_text("see [docs](https://example.com/a) now"),
+            "see docs now"
+        );
+        assert_eq!(
+            markdown_to_text("pic ![alt](https://i.redd.it/x.jpg) end"),
+            "pic end"
+        );
+        assert_eq!(markdown_to_text("use `code` here"), "use code here");
+        assert_eq!(markdown_to_text("a\n\nb"), "a\nb");
+        assert_eq!(markdown_to_text("> quoted text"), "quoted text");
+        assert_eq!(markdown_to_text("```\nlet x = 1;\n```"), "let x = 1;");
+        assert_eq!(
+            markdown_to_text("look https://preview.redd.it/x.jpg?w=1 done"),
+            "look done"
+        );
+        assert_eq!(
+            markdown_to_text("visit https://example.com/page."),
+            "visit https://example.com/page."
+        );
+        assert_eq!(markdown_to_text("a ^sup b"), "a sup b");
+        assert_eq!(markdown_to_text("~~gone~~ kept"), "gone kept");
+        assert_eq!(markdown_to_text(""), "");
+        // Nested image-in-link (Reddit embed form) emits no text.
+        assert_eq!(
+            markdown_to_text("[![alt](https://preview.redd.it/x.jpg)](https://i.redd.it/y.jpg)"),
+            ""
+        );
+        // Source entities stay literal (old escape/unescape round-trip).
+        assert_eq!(markdown_to_text("fish &amp; chips"), "fish &amp; chips");
     }
 
     #[test]

@@ -140,6 +140,16 @@ class CommentAdapter(private val callbacks: Callbacks) :
     /** Full flattened rows (RustComment | RustMore), in tree order. */
     var allRows: MutableList<Any> = mutableListOf()
 
+    // Rendered-HTML cache per comment (perf phase 3): scrolling rebinds
+    // skip the markdown JNI conversion; bounded LRU, main-thread only.
+    private val bodyHtmlCache = object : LinkedHashMap<String, String>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>): Boolean =
+            size > 256
+    }
+
+    private fun bodyHtml(key: String, markdown: String): String =
+        bodyHtmlCache[key] ?: UiHelpers.markdownHtml(markdown).also { bodyHtmlCache[key] = it }
+
     private var visibleRows: List<Any> = emptyList()
 
     init {
@@ -294,7 +304,9 @@ class CommentAdapter(private val callbacks: Callbacks) :
         }
         if (post.selftext.isNotEmpty()) {
             holder.selftext.visibility = View.VISIBLE
-            UiHelpers.setBodyText(context, holder.selftext, post.selftext)
+            UiHelpers.setBodyHtml(
+                context, holder.selftext, bodyHtml("post:" + post.name, post.selftext)
+            )
         } else {
             holder.selftext.visibility = View.GONE
         }
@@ -368,7 +380,9 @@ class CommentAdapter(private val callbacks: Callbacks) :
             holder.body.text = "[comment from blocked author]"
             holder.body.setTextColor(secondaryColor)
         } else {
-            UiHelpers.setBodyText(context, holder.body, comment.body)
+            UiHelpers.setBodyHtml(
+                context, holder.body, bodyHtml(comment.name, comment.body)
+            )
             holder.body.setTextColor(primaryColor)
         }
 

@@ -28,45 +28,65 @@ object ImageLoader {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount / 1024
     }
 
+    /** Memory-cache key includes the decode-size bucket so a grid-sized
+     *  bitmap is never reused for a full-width row (or vice versa). */
+    private fun cacheKey(url: String, maxDimension: Int): String = "$url@$maxDimension"
+
+    /** Views waiting on an in-flight load, per cache key (coalescing:
+     *  N rows showing the same URL share one download+decode). */
+    private val inFlight = mutableMapOf<String, MutableList<ImageView>>()
+
     fun load(context: Context, url: String, view: ImageView, maxDimension: Int = 2048) {
         if (url.isEmpty()) {
             view.setImageBitmap(null)
             return
         }
         view.tag = url
-        memoryCache.get(url)?.let {
+        val key = cacheKey(url, maxDimension.coerceAtLeast(1))
+        memoryCache.get(key)?.let {
             view.setImageBitmap(it)
             return
+        }
+        synchronized(inFlight) {
+            inFlight[key]?.let { waiters ->
+                waiters.add(view)
+                return
+            }
+            inFlight[key] = mutableListOf(view)
         }
         executor.execute {
             // Decode near the displayed size: full-width rows pass their
             // pixel width, grid columns stay cheap (less churn/pressure).
-            val bitmap = loadBitmap(context, url, maxDimension.coerceAtLeast(1)) ?: return@execute
-            memoryCache.put(url, bitmap)
-            mainHandler.post {
-                if (view.tag == url) view.setImageBitmap(bitmap)
+            val bitmap = loadBitmap(context, url, maxDimension.coerceAtLeast(1))
+            val waiters = synchronized(inFlight) { inFlight.remove(key) }.orEmpty()
+            if (bitmap != null) {
+                for (waiting in waiters) {
+                    mainHandler.post {
+                        if (waiting.tag == url) waiting.setImageBitmap(bitmap)
+                    }
+                }
             }
         }
     }
 
-    /** Blocking download+decode (call from a background thread). */
+    /** Blocking download+decode (call from a background thread). Streams
+     *  the download straight to the cache file and decodes from disk —
+     *  the whole compressed byte array is never held in memory. */
     fun loadBitmap(context: Context, url: String, maxDimension: Int = 2048): Bitmap? {
-        memoryCache.get(url)?.let { return it }
+        val key = cacheKey(url, maxDimension.coerceAtLeast(1))
+        memoryCache.get(key)?.let { return it }
         val file = diskFile(context, url)
-        val bytes: ByteArray = if (file.exists() && file.length() > 0) {
-            runCatching { file.readBytes() }.getOrNull() ?: return null
-        } else {
-            download(url) ?: return null
+        if (!file.exists() || file.length() == 0L) {
+            if (!downloadToFile(url, file)) return null
         }
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        BitmapFactory.decodeFile(file.path, bounds)
         val options = BitmapFactory.Options().apply {
             inSampleSize = calculateSampleSize(bounds, maxDimension)
         }
-        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+        val bitmap = BitmapFactory.decodeFile(file.path, options)
         if (bitmap != null) {
-            runCatching { file.writeBytes(bytes) }
-            memoryCache.put(url, bitmap)
+            memoryCache.put(key, bitmap)
         }
         return bitmap
     }
@@ -74,17 +94,17 @@ object ImageLoader {
     /** Raw bytes for an image URL (used by share / Imgur upload). */
     fun downloadBytes(context: Context, url: String): ByteArray? {
         val file = diskFile(context, url)
-        if (file.exists() && file.length() > 0) {
-            runCatching { file.readBytes() }.getOrNull()?.let { return it }
+        if (!file.exists() || file.length() == 0L) {
+            if (!downloadToFile(url, file)) return null
         }
-        val bytes = download(url) ?: return null
-        runCatching { file.writeBytes(bytes) }
-        return bytes
+        return runCatching { file.readBytes() }.getOrNull()
     }
 
     /** Drop memory+disk entries (e.g. after a decode failure on poisoned bytes). */
     fun evict(context: Context, url: String) {
-        memoryCache.remove(url)
+        memoryCache.snapshot().keys
+            .filter { it.startsWith("$url@") }
+            .forEach { memoryCache.remove(it) }
         runCatching { diskFile(context, url).delete() }
     }
 
@@ -96,7 +116,10 @@ object ImageLoader {
         }
     }
 
-    private fun download(url: String): ByteArray? {
+    /** Stream [url] into [dest] (atomic-ish: writes a temp sibling then
+     *  renames, so a killed download never leaves a truncated cache file). */
+    private fun downloadToFile(url: String, dest: File): Boolean {
+        val tmp = File(dest.parentFile, dest.name + "." + Thread.currentThread().id + ".part")
         return try {
             val conn = URL(url).openConnection() as HttpURLConnection
             conn.connectTimeout = 30000
@@ -111,10 +134,18 @@ object ImageLoader {
                 "image/webp,image/avif,image/*;q=0.8"
             }
             conn.setRequestProperty("Accept", accept)
-            if (conn.responseCode !in 200..299) return null
-            conn.inputStream.use { it.readBytes() }
+            if (conn.responseCode !in 200..299) return false
+            conn.inputStream.use { input ->
+                tmp.outputStream().use { output -> input.copyTo(output, 64 * 1024) }
+            }
+            if (!tmp.renameTo(dest)) {
+                tmp.copyTo(dest, overwrite = true)
+                tmp.delete()
+            }
+            true
         } catch (e: Exception) {
-            null
+            runCatching { tmp.delete() }
+            false
         }
     }
 

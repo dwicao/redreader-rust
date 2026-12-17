@@ -1,9 +1,9 @@
 {
-  "version": "1.63-rust22",
-  "versionCode": 190,
-  "tag": "v1.63-rust22",
-  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.63-rust22/RedReaderRust-v1.63-rust22.apk",
+  "version": "1.63-rust23",
+  "versionCode": 191,
+  "tag": "v1.63-rust23",
+  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.63-rust23/RedReaderRust-v1.63-rust23.apk",
   "sha256": "",
   "size": 0,
-  "releaseNotes": "Performance audit phase 2 (bind hygiene): PostAdapter and CommentAdapter snapshot font scales, NSFW flag and theme colours once per resume instead of reading SharedPreferences/resolving theme attributes on every bind; vote/new-message colours are precomputed ARGB ints (no parseColor per row); the comment-count icon drawable is cached; comment list updates use identity-diff range notifications instead of notifyDataSetChanged (no full rebind flicker on load-more/collapse); RecyclerViews opt into setHasFixedSize."
+  "releaseNotes": "Performance audit phase 3 (image + markdown pipelines): image downloads stream straight to the disk-cache file (temp + rename, no whole-file ByteArray, decode from file); simultaneous requests for the same URL/size coalesce into one download+decode; the memory cache is keyed by decode-size bucket so grid and list rows never reuse each other's bitmaps; markdown_to_text in the Rust core converts directly to plain text (no intermediate HTML string) with the previous semantics locked by tests; comment bodies render from a bounded per-comment HTML cache instead of a JNI markdown conversion per bind."
 }
