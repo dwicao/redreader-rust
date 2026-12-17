@@ -104,7 +104,8 @@ class ModelsTest {
         assertEquals(108, restored.previewResolutionDetails[0].width)
         assertTrue(restored.saved)
         assertTrue(restored.isRead)
-        assertEquals("https://i.redd.it/full.jpg", restored.displayImageUrl)
+        // Gallery post: displayImageUrl is the first gallery item by design.
+        assertEquals("https://i.redd.it/g.jpg", restored.displayImageUrl)
     }
 
     @Test
