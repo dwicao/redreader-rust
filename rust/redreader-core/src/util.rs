@@ -304,8 +304,7 @@ pub fn sniff_image_mime_hex(hex: &str) -> Option<&'static str> {
         && b(8) == Some(0x61) // a
         && b(9) == Some(0x76) // v
         && b(10) == Some(0x69) // i
-        && b(11) == Some(0x66) // f (or 's' for sequence)
-        && (b(11) == Some(0x66) || b(11) == Some(0x73))
+        && (b(11) == Some(0x66) || b(11) == Some(0x73)) // f, or s (sequence)
     {
         Some("avif")
     } else {
