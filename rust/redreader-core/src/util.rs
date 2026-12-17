@@ -331,7 +331,7 @@ fn decode_hex(hex: &str) -> Option<Vec<u8>> {
 /// a valid subreddit name (`[\w.]+` parts).
 pub fn normalize_subreddit_combo(input: &str) -> Option<String> {
     let mut parts: Vec<&str> = Vec::new();
-    for part in input.split('+') {
+    for part in input.split(|c| c == '+' || c == ',') {
         let mut p = part.trim();
         if let Some(rest) = p.strip_prefix("r/") {
             p = rest;
@@ -891,6 +891,15 @@ mod tests {
         assert_eq!(normalize_subreddit_combo("bad name!"), None);
         assert_eq!(normalize_subreddit_combo("pics+bad-name"), None);
         assert_eq!(normalize_subreddit_combo("pics/funny"), None);
+        // Commas and spaces also separate names.
+        assert_eq!(
+            normalize_subreddit_combo("indonesia, wkwkwkland, finansial").as_deref(),
+            Some("indonesia+wkwkwkland+finansial")
+        );
+        assert_eq!(
+            normalize_subreddit_combo("indonesia+wkwkwkland+finansial+karir").as_deref(),
+            Some("indonesia+wkwkwkland+finansial+karir")
+        );
     }
 
     #[test]

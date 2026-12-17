@@ -419,7 +419,10 @@ pub fn listing_path(args: &Value) -> String {
             )
         }
         "combination" => {
-            let subs = get("subreddit").replace('+', "%2B");
+            // Literal '+' in a path segment is Reddit's multi-subreddit
+            // separator (percent-encoding it as %2B does not reliably
+            // combine feeds).
+            let subs = get("subreddit");
             base = format!("/r/{}/{}.json", subs, ok_sort(sort, "hot"));
         }
         "multireddit" => {

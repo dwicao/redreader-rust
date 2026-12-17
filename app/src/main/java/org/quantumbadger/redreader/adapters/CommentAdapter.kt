@@ -387,6 +387,13 @@ class CommentAdapter(private val callbacks: Callbacks) :
         }
 
         holder.header.setOnClickListener { toggleCollapse(comment) }
+        // Body text also opens the menu on long-press: with
+        // LinkMovementMethod the TextView consumes touches, so the
+        // root listener alone never fired over the comment text.
+        holder.body.setOnLongClickListener {
+            callbacks.onCommentMenu(comment, holder.body)
+            true
+        }
         holder.root.setOnLongClickListener {
             callbacks.onCommentMenu(comment, holder.root)
             true

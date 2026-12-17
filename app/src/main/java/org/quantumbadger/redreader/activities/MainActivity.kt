@@ -173,9 +173,9 @@ class MainActivity : ListingActivity() {
     private fun showCustomSubredditsDialog() {
         val customs = Prefs.customSubreddits()
         val labels = customs.map { "${it.name}  (r/${it.subreddits})" } +
-            "＋ Add custom subreddit…"
+            "＋ Add custom subreddit list…"
         val dialog = AlertDialog.Builder(this)
-            .setTitle("Custom subreddits")
+            .setTitle("Custom subreddit lists")
             .setItems(labels.toTypedArray()) { _, which ->
                 if (which < customs.size) {
                     switchFeed("combination", customs[which].subreddits)
@@ -204,7 +204,7 @@ class MainActivity : ListingActivity() {
     private fun showAddCustomSubredditDialog() {
         val nameInput = EditText(this).apply { hint = "Name (e.g. Frontpage mix)" }
         val subsInput = EditText(this).apply {
-            hint = "Subreddits joined with + (e.g. pics+funny)"
+            hint = "Subreddits joined with + (e.g. indonesia+wkwkwkland+finansial+karir)"
         }
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -213,13 +213,13 @@ class MainActivity : ListingActivity() {
             addView(subsInput)
         }
         AlertDialog.Builder(this)
-            .setTitle("Add custom subreddit")
+            .setTitle("Add custom subreddit list")
             .setView(layout)
             .setPositiveButton("Add") { _, _ ->
                 val name = nameInput.text.toString().trim().replace("\n", " ")
                 val combo = UiHelpers.normalizeSubredditCombo(subsInput.text.toString())
                 if (name.isEmpty() || combo == null) {
-                    UiHelpers.toast(this, "Enter a name and a valid subreddit combination")
+                    UiHelpers.toast(this, "Enter a list name and subreddits joined with + (e.g. indonesia+finansial)")
                 } else {
                     val customs = Prefs.customSubreddits()
                     val entry = Prefs.CustomSubreddit(name, combo)

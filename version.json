@@ -1,9 +1,9 @@
 {
-  "version": "1.63-rust27",
-  "versionCode": 195,
-  "tag": "v1.63-rust27",
-  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.63-rust27/RedReaderRust-v1.63-rust27.apk",
+  "version": "1.63-rust28",
+  "versionCode": 196,
+  "tag": "v1.63-rust28",
+  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.63-rust28/RedReaderRust-v1.63-rust28.apk",
   "sha256": "",
   "size": 0,
-  "releaseNotes": "Inline external-preview.redd.it images/GIFs in comments: recognised as direct image hosts in the markdown core (parity with util), strict Accept: image/gif for GIF URLs (the image/* fallback let CDNs answer AVIF/WebP for .gif URLs), AVIF sniffing + ImageDecoder routing on API 31+, and download failures now log HTTP status/content-type to Download/redreader-rust instead of failing silently."
+  "releaseNotes": "Subreddit mentions r/name and /r/name in comments/selftext are now tappable links into the in-app subreddit (Rust markdown, with word-boundary guards so code spans, link labels and full URLs are untouched). Long-pressing anywhere on a comment body (not just its header) opens the comment menu. Custom subreddit lists: clearer dialog with your example format (indonesia+wkwkwkland+finansial+karir), comma/space separators accepted, and the combined-feed API path now uses Reddit's literal '+' separator instead of %2B."
 }

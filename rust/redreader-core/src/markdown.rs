@@ -151,6 +151,10 @@ fn list_item_text(line: &str) -> Option<String> {
 /// Inline markdown -> HTML. Handles code spans, images, links, bold, italic,
 /// strikethrough, autolinks and superscript; everything else is HTML-escaped.
 fn inline_to_html(text: &str) -> String {
+    inline_to_html_inner(text, true)
+}
+
+fn inline_to_html_inner(text: &str, allow_mentions: bool) -> String {
     let mut html = String::new();
     let chars: Vec<char> = text.chars().collect();
     let mut i = 0;
@@ -194,13 +198,48 @@ fn inline_to_html(text: &str) -> String {
                     html.push_str(&format!(
                         "<a href=\"{}\">{}</a>",
                         html_escape(&href),
-                        inline_to_html(&label)
+                        inline_to_html_inner(&label, false)
                     ));
                 } else {
-                    html.push_str(&inline_to_html(&label));
+                    html.push_str(&inline_to_html_inner(&label, false));
                 }
                 i = next;
                 continue;
+            }
+        }
+        // Subreddit mention r/name or /r/name at a word boundary:
+        // link to the in-app subreddit listing (not inside link labels,
+        // code spans, or the middle of a URL/word).
+        if allow_mentions && (c == 'r' || c == '/') {
+            let prev_ok = i == 0
+                || chars[i - 1].is_whitespace()
+                || matches!(chars[i - 1], '(' | '[' | '{' | '"' | '\'');
+            if prev_ok {
+                let name_start = if c == '/' && chars.get(i + 1) == Some(&'r') && chars.get(i + 2) == Some(&'/') {
+                    i + 3
+                } else if c == 'r' && chars.get(i + 1) == Some(&'/') {
+                    i + 2
+                } else {
+                    usize::MAX
+                };
+                if name_start != usize::MAX {
+                    let mut j = name_start;
+                    while j < chars.len() && (chars[j].is_ascii_alphanumeric() || chars[j] == '_') {
+                        j += 1;
+                    }
+                    let name_len = j - name_start;
+                    if (2..=21).contains(&name_len) {
+                        let name: String = chars[name_start..j].iter().collect();
+                        let label: String = chars[i..j].iter().collect();
+                        html.push_str(&format!(
+                            "<a href=\"https://www.reddit.com/r/{}\">{}</a>",
+                            name,
+                            html_escape(&label)
+                        ));
+                        i = j;
+                        continue;
+                    }
+                }
             }
         }
         // Autolink <https://...>
@@ -230,7 +269,7 @@ fn inline_to_html(text: &str) -> String {
                 let inner = &rest[..end];
                 if !inner.is_empty() {
                     html.push_str("<strong>");
-                    html.push_str(&inline_to_html(inner));
+                    html.push_str(&inline_to_html_inner(inner, allow_mentions));
                     html.push_str("</strong>");
                     i += 2 + end + 2;
                     continue;
@@ -243,7 +282,7 @@ fn inline_to_html(text: &str) -> String {
                 if end > i + 1 {
                     let inner: String = chars[i + 1..end].iter().collect();
                     html.push_str("<em>");
-                    html.push_str(&inline_to_html(&inner));
+                    html.push_str(&inline_to_html_inner(&inner, allow_mentions));
                     html.push_str("</em>");
                     i = end + 1;
                     continue;
@@ -256,7 +295,7 @@ fn inline_to_html(text: &str) -> String {
             if let Some(end) = rest.find("~~") {
                 let inner = &rest[..end];
                 html.push_str("<s>");
-                html.push_str(&inline_to_html(inner));
+                html.push_str(&inline_to_html_inner(inner, allow_mentions));
                 html.push_str("</s>");
                 i += 2 + end + 2;
                 continue;
@@ -268,7 +307,7 @@ fn inline_to_html(text: &str) -> String {
                 if let Some(end) = find_char(&chars, i + 2, ')') {
                     let inner: String = chars[i + 2..end].iter().collect();
                     html.push_str("<sup>");
-                    html.push_str(&inline_to_html(&inner));
+                    html.push_str(&inline_to_html_inner(&inner, allow_mentions));
                     html.push_str("</sup>");
                     i = end + 1;
                     continue;
@@ -281,7 +320,7 @@ fn inline_to_html(text: &str) -> String {
                 let inner: String = chars[i + 1..j].iter().collect();
                 if !inner.is_empty() {
                     html.push_str("<sup>");
-                    html.push_str(&inline_to_html(&inner));
+                    html.push_str(&inline_to_html_inner(&inner, allow_mentions));
                     html.push_str("</sup>");
                     i = j;
                     continue;
@@ -884,6 +923,42 @@ mod tests {
         let html = markdown_to_html("[photo](https://i.redd.it/x.jpg)");
         assert!(html.contains(">photo</a>"), "got: {}", html);
         assert!(!html.contains("<img"), "got: {}", html);
+    }
+
+    #[test]
+    fn md_subreddit_mentions_link() {
+        // r/name and /r/name at word boundaries become in-app links.
+        let html = markdown_to_html("check r/finansial out");
+        assert!(
+            html.contains("<a href=\"https://www.reddit.com/r/finansial\">r/finansial</a>"),
+            "got: {}",
+            html
+        );
+        let html = markdown_to_html("join /r/test_123 now");
+        assert!(
+            html.contains("<a href=\"https://www.reddit.com/r/test_123\">/r/test_123</a>"),
+            "got: {}",
+            html
+        );
+        // Not inside a word, not in code spans, not inside a full URL.
+        let html = markdown_to_html("ar/fake and `r/code` stay plain");
+        assert!(!html.contains("reddit.com/r/fake"), "got: {}", html);
+        assert!(!html.contains("reddit.com/r/code"), "got: {}", html);
+        let html = markdown_to_html("see https://www.reddit.com/r/android/comments/x1");
+        assert!(
+            html.contains("href=\"https://www.reddit.com/r/android/comments/x1\""),
+            "got: {}",
+            html
+        );
+        assert!(!html.contains(">r/android</a>"), "got: {}", html);
+        // Not nested inside another link's label.
+        let html = markdown_to_html("[r/finansial](https://example.com)");
+        assert!(!html.contains("reddit.com/r/finansial"), "got: {}", html);
+        // Too-long name is not a subreddit.
+        let html = markdown_to_html("r/thisnameiswaytoolongtobevalid");
+        assert!(!html.contains("<a href"), "got: {}", html);
+        // Plain-text conversion keeps the mention literal.
+        assert_eq!(markdown_to_text("see r/finansial"), "see r/finansial");
     }
 
     #[test]
