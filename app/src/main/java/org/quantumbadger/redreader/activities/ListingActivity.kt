@@ -479,6 +479,15 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
         startActivity(SubredditAboutActivity.intent(this, subreddit))
     }
 
+    /** Open this subreddit's own post listing (the long-press menu entry). */
+    protected fun goToSubreddit(subreddit: String) {
+        if (subreddit.isEmpty()) return
+        val initial = Prefs.defaultPostSort(this)
+        startActivity(
+            PostListingActivity.subredditIntent(this, subreddit, initial.first, initial.second)
+        )
+    }
+
     // --- shared post actions --------------------------------------------------
 
     protected fun markRead(post: RustPost) {
@@ -599,6 +608,9 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
         menu.add(0, 10, 0, "Vote up")
         menu.add(0, 11, 0, "Vote down")
         menu.add(0, 12, 0, "r/${post.subreddit} (about)")
+        if (post.subreddit.isNotEmpty()) {
+            menu.add(0, 15, 0, "Go to subreddit")
+        }
         if (post.author.isNotEmpty() && post.author != "[deleted]") {
             menu.add(0, 13, 0, "u/${post.author} (posts)")
         }
@@ -618,6 +630,7 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
                 12 -> onSubredditClick(post.subreddit)
                 13 -> openUserPosts(post.author)
                 14 -> saveMedia(post)
+                15 -> goToSubreddit(post.subreddit)
             }
             true
         }

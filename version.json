@@ -1,9 +1,9 @@
 {
-  "version": "1.63-rust31",
-  "versionCode": 199,
-  "tag": "v1.63-rust31",
-  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.63-rust31/RedReaderRust-v1.63-rust31.apk",
+  "version": "1.63-rust32",
+  "versionCode": 200,
+  "tag": "v1.63-rust32",
+  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.63-rust32/RedReaderRust-v1.63-rust32.apk",
   "sha256": "",
   "size": 0,
-  "releaseNotes": "Long-pressing an inline image or GIF inside a comment now offers Save media (plus Open image / Copy image URL); long-pressing plain comment text still opens the comment menu, and taps/links/collapse are unchanged. The next-main-comment FAB arrow now uses the theme's on-primary colour correctly (black on the light FAB in dark themes, white on the dark FAB in light themes). The home toolbar title is replaced by tappable Feed / Filter / Sort selectors showing the current choices (overflow menu unchanged)."
+  "releaseNotes": "GIF posts whose link is preview.redd.it/*.gif?format=mp4 now play as videos (the format query parameter decides media kind in the Rust core, so the viewer uses its HTML5 video path instead of loading MP4 bytes as a GIF page); real GIFs are unchanged, and saving such media stores a correctly named .mp4. The post long-press menu gains a Go to subreddit entry that opens that subreddit's own listing."
 }

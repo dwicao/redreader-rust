@@ -25,6 +25,16 @@ class MediaSaverTest {
     }
 
     @Test
+    fun gifNamedMp4QuerySavesAsVideo() {
+        // preview.redd.it GIF posts: bytes are MP4 behind a .gif name.
+        val (name, mime) = MediaSaver.fileNameAndMime(
+            "https://preview.redd.it/geepu510f28i1.gif?width=720&format=mp4&s=1f08", null
+        )
+        assertEquals("geepu510f28i1.mp4", name)
+        assertEquals("video/mp4", mime)
+    }
+
+    @Test
     fun videoUrlIsVideoMime() {
         val (name, mime) = MediaSaver.fileNameAndMime(
             "https://v.redd.it/xyz/DASH_720.mp4?source=fallback", null

@@ -203,7 +203,28 @@ fn lower_stripped(url: &str) -> String {
     strip_query(url).to_ascii_lowercase()
 }
 
+/// Value of query parameter `name`, lowercased; key match is
+/// case-insensitive. None when absent.
+fn query_param_value(url: &str, name: &str) -> Option<String> {
+    let query = url.split('?').nth(1)?.split('#').next()?;
+    query.split('&').find_map(|pair| {
+        let (k, v) = pair.split_once('=')?;
+        if k.eq_ignore_ascii_case(name) {
+            Some(v.to_ascii_lowercase())
+        } else {
+            None
+        }
+    })
+}
+
 pub fn is_video_file_url(url: &str) -> bool {
+    // Reddit GIF posts link preview.redd.it/*.gif?format=mp4 — the bytes
+    // are MP4 despite the .gif name, so the query decides. (is_gif_url
+    // intentionally still matches these: image downloads of such URLs
+    // must keep asking the CDN for GIF bytes.)
+    if query_param_value(url, "format").as_deref() == Some("mp4") {
+        return true;
+    }
     let u = lower_stripped(url);
     u.ends_with(".mp4") || u.ends_with(".webm")
 }
@@ -919,6 +940,15 @@ mod tests {
         assert_eq!(media_kind_for_url("https://x/a.mp4"), "video");
         assert_eq!(media_kind_for_url("https://x/a.gif"), "gif");
         assert_eq!(media_kind_for_url("https://x/a.png"), "image");
+        // preview.redd.it GIF posts serve MP4 bytes behind a .gif name:
+        // the format query parameter makes them videos, never GIFs.
+        let mp4_gif = "https://preview.redd.it/geepu510f28i1.gif?width=720&format=mp4&s=1f086e2600ecfcebb1201791bdff64ac1dc87f3a";
+        assert!(is_video_file_url(mp4_gif));
+        assert_eq!(media_kind_for_url(mp4_gif), "video");
+        assert_eq!(media_kind_for_url("https://x/a.gif?FORMAT=MP4"), "video");
+        assert_eq!(media_kind_for_url("https://x/a.gif?format=webp"), "gif");
+        // is_gif_url is unchanged on purpose (see is_video_file_url).
+        assert!(is_gif_url(mp4_gif));
     }
 
     #[test]

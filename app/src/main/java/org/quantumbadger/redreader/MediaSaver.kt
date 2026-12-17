@@ -127,8 +127,20 @@ object MediaSaver {
      *  HTTP content-type as tie-breaker for extensionless CDN URLs. */
     fun fileNameAndMime(url: String, contentType: String?): Pair<String, String> {
         val clean = url.substringBefore('?').substringBefore('#')
-        val ext = clean.substringAfterLast('.', "").lowercase()
-            .takeIf { it.length in 2..5 && it.all { c -> c.isLetterOrDigit() } }
+        // preview.redd.it/*.gif?format=mp4 serves MP4 bytes behind a .gif
+        // name: save it as the video it is, not as a mislabeled GIF.
+        val query = url.substringAfter('?', "").substringBefore('#')
+        val formatMp4 = query.split('&').any { pair ->
+            val parts = pair.split('=', limit = 2)
+            parts.size == 2 && parts[0].equals("format", ignoreCase = true) &&
+                parts[1].equals("mp4", ignoreCase = true)
+        }
+        val ext = if (formatMp4) {
+            "mp4"
+        } else {
+            clean.substringAfterLast('.', "").lowercase()
+                .takeIf { it.length in 2..5 && it.all { c -> c.isLetterOrDigit() } }
+        }
         val mimeFromExt = when (ext) {
             "jpg", "jpeg" -> "image/jpeg"
             "png" -> "image/png"
