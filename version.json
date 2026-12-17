@@ -1,9 +1,9 @@
 {
-  "version": "1.63-rust30",
-  "versionCode": 198,
-  "tag": "v1.63-rust30",
-  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.63-rust30/RedReaderRust-v1.63-rust30.apk",
+  "version": "1.63-rust31",
+  "versionCode": 199,
+  "tag": "v1.63-rust31",
+  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.63-rust31/RedReaderRust-v1.63-rust31.apk",
   "sha256": "",
   "size": 0,
-  "releaseNotes": "Combined release: tapping a comment body now collapses/expands it (links and inline images keep their own taps); custom subreddit lists fetch each subreddit separately and merge in the Rust core (deduped, per-subreddit cursors, one bogus subreddit no longer sinks the feed, hot approximated by recency) with parse-failure logging + cache eviction; Save works logged-out via local saves (new Saved posts (local) mode, mirrored when logged in); Go to subreddit has debounced live suggestions with favourites; infinite scroll is much more aggressive everywhere (prefetch at 60 items / three screenfuls, chain cap 12, re-check when scrolling settles)."
+  "releaseNotes": "Long-pressing an inline image or GIF inside a comment now offers Save media (plus Open image / Copy image URL); long-pressing plain comment text still opens the comment menu, and taps/links/collapse are unchanged. The next-main-comment FAB arrow now uses the theme's on-primary colour correctly (black on the light FAB in dark themes, white on the dark FAB in light themes). The home toolbar title is replaced by tappable Feed / Filter / Sort selectors showing the current choices (overflow menu unchanged)."
 }

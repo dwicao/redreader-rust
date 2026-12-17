@@ -11,7 +11,11 @@ import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.drawable.Drawable
 import android.util.TypedValue
+import android.text.Spanned
+import android.text.style.ImageSpan
+import android.view.GestureDetector
 import android.view.LayoutInflater
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
@@ -33,6 +37,7 @@ class CommentAdapter(private val callbacks: Callbacks) :
         fun onHeaderLink(post: RustPost)
         fun onHeaderImage(post: RustPost)
         fun onCommentMenu(comment: RustComment, anchor: View)
+        fun onCommentMediaMenu(url: String, anchor: View)
         fun onAuthorClick(author: String)
         fun onMoreClick(more: RustMore, position: Int)
     }
@@ -403,6 +408,49 @@ class CommentAdapter(private val callbacks: Callbacks) :
             callbacks.onCommentMenu(comment, holder.header)
             true
         }
+        // Long-press exactly on an inline image/GIF offers saving that
+        // media. The plain long-click listener above does not carry the
+        // touch coordinates, so detect the press position here; anywhere
+        // else the touch stream falls through untouched (taps, links,
+        // collapse and scrolling behave as before, and the long-click
+        // listener shows the comment menu).
+        var mediaMenuShown = false
+        val detector = GestureDetector(
+            context,
+            object : GestureDetector.SimpleOnGestureListener() {
+                override fun onLongPress(e: MotionEvent) {
+                    val url = inlineMediaUrlAt(holder.body, e)
+                    if (url != null) {
+                        mediaMenuShown = true
+                        callbacks.onCommentMediaMenu(url, holder.body)
+                    }
+                }
+            }
+        )
+        holder.body.setOnTouchListener { _, event ->
+            detector.onTouchEvent(event)
+            val consume = mediaMenuShown
+            if (event.actionMasked == MotionEvent.ACTION_UP ||
+                event.actionMasked == MotionEvent.ACTION_CANCEL
+            ) {
+                // Consume this final event (no tap/collapse after the
+                // menu), then re-arm for the next press.
+                mediaMenuShown = false
+            }
+            consume
+        }
+    }
+
+    /** Inline-media source URL under touch [e] on [body], or null. */
+    private fun inlineMediaUrlAt(body: TextView, e: MotionEvent): String? {
+        val layout = body.layout ?: return null
+        val text = body.text as? Spanned ?: return null
+        val line = layout.getLineForVertical((e.y - body.paddingTop).toInt())
+        val offset = layout.getOffsetForHorizontal(line, e.x - body.paddingLeft)
+        val ranges = text.getSpans(0, text.length, ImageSpan::class.java).map { span ->
+            Triple(text.getSpanStart(span), text.getSpanEnd(span), span.source ?: "")
+        }
+        return UiHelpers.inlineMediaUrlAtOffset(ranges, offset)
     }
 
     private fun bindMore(holder: MoreHolder, more: RustMore, position: Int) {

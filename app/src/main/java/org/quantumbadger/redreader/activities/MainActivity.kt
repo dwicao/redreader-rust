@@ -4,14 +4,19 @@ import android.content.Intent
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
+import android.view.Gravity
 import android.view.Menu
 import android.view.MenuItem
 import android.view.View
+import android.view.ViewGroup
 import android.widget.ArrayAdapter
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ListView
+import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.widget.Toolbar
+import androidx.core.graphics.drawable.DrawableCompat
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -38,6 +43,9 @@ class MainActivity : ListingActivity() {
 
     private var feedKind: String = "frontpage"
     private var feedSubreddit: String = ""
+    private var feedSelector: TextView? = null
+    private var filterSelector: TextView? = null
+    private var sortSelector: TextView? = null
 
     override fun returnShowsUp(): Boolean = false
 
@@ -47,6 +55,125 @@ class MainActivity : ListingActivity() {
         feedKind == "popular" -> "Popular"
         feedKind == "all" -> "r/all"
         else -> "RedReader"
+    }
+
+    // --- Title selectors (Feed / Filter / Sort in place of the title) ------
+
+    override fun refreshTitle() {
+        // The title slot is replaced by the selectors; clear the text and
+        // refresh each selector label instead.
+        supportActionBar?.title = ""
+        feedSelector?.let {
+            val label = feedLabel()
+            it.text = label
+            it.contentDescription = "Feed: $label"
+        }
+        filterSelector?.let {
+            val label = filterLabel()
+            it.text = label
+            it.contentDescription = "Filter: $label"
+        }
+        sortSelector?.let {
+            val label = sortLabel()
+            it.text = label
+            it.contentDescription = "Sort: $label"
+        }
+    }
+
+    private fun feedLabel(): String = when {
+        feedKind == "subreddit" -> "r/$feedSubreddit"
+        feedKind == "combination" ->
+            Prefs.customSubreddits().firstOrNull { it.subreddits == feedSubreddit }?.name
+                ?: "r/$feedSubreddit"
+        feedKind == "popular" -> "Popular"
+        feedKind == "all" -> "r/all"
+        else -> "Front page"
+    }
+
+    private fun filterLabel(): String =
+        Prefs.postTypeFilter.replaceFirstChar { it.uppercase() }
+
+    private fun sortLabel(): String =
+        sort.replaceFirstChar { it.uppercase() } +
+            if (timeFilter.isNotEmpty()) " · $timeFilter" else ""
+
+    private fun installTitleSelectors() {
+        // Same foreground rule as styleActionBar: contrast against the
+        // toolbar background so labels stay readable in both modes.
+        val background = UiHelpers.resolveThemeColor(this, R.attr.rrActionBarCol)
+        val foreground = RustCore.contrastColorArgb(background.toLong() and 0xFFFFFFFFL)
+        val density = resources.displayMetrics.density
+
+        fun selector(onClick: (View) -> Unit): TextView = TextView(this).apply {
+            setTextColor(foreground)
+            textSize = 14f
+            gravity = Gravity.CENTER_VERTICAL
+            isSingleLine = true
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setPadding((8 * density).toInt(), 0, (4 * density).toInt(), 0)
+            val arrow = DrawableCompat.wrap(
+                getDrawable(R.drawable.ic_arrow_down_white, theme)
+            ).mutate()
+            val arrowPx = (12 * density).toInt()
+            arrow.setBounds(0, 0, arrowPx, arrowPx)
+            DrawableCompat.setTint(arrow, foreground)
+            setCompoundDrawables(null, null, arrow, null)
+            compoundDrawablePadding = (2 * density).toInt()
+            setOnClickListener { v -> onClick(v) }
+        }
+
+        feedSelector = selector { showFeedPopup(it) }
+        filterSelector = selector { showFilterPopup(it) }
+        sortSelector = selector { showSortPopup(it) }
+
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(
+                feedSelector,
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
+            )
+            addView(
+                filterSelector,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT
+                )
+            )
+            addView(
+                sortSelector,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT
+                )
+            )
+        }
+        toolbar.addView(
+            row,
+            Toolbar.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+        refreshTitle()
+    }
+
+    private fun showFeedPopup(anchor: View) {
+        val popup = UiHelpers.popupMenu(this, anchor)
+        addFeedItems(popup.menu)
+        popup.setOnMenuItemClickListener { onListingMenuItem(it) }
+        popup.show()
+    }
+
+    private fun showFilterPopup(anchor: View) {
+        val popup = UiHelpers.popupMenu(this, anchor)
+        buildFilterMenuItems(popup.menu)
+        popup.setOnMenuItemClickListener { onOptionsItemSelected(it) }
+        popup.show()
+    }
+
+    private fun showSortPopup(anchor: View) {
+        val popup = UiHelpers.popupMenu(this, anchor)
+        buildSortMenuItems(popup.menu)
+        popup.setOnMenuItemClickListener { onOptionsItemSelected(it) }
+        popup.show()
     }
 
     override fun buildListingArgs(after: String, count: Int): JSONObject =
@@ -64,12 +191,14 @@ class MainActivity : ListingActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        installTitleSelectors()
         showFirstRunDialogIfNeeded()
         UpdateChecker.check(this, manual = false)
     }
 
     override fun onResume() {
         super.onResume()
+        refreshTitle()
         invalidateOptionsMenu()
     }
 
@@ -79,17 +208,27 @@ class MainActivity : ListingActivity() {
         org.quantumbadger.redreader.RustCore.dumpPerf()
     }
 
+    /** Feed choices with the active one checked; shared by overflow + selector. */
+    private fun addFeedItems(menu: Menu) {
+        menu.setGroupCheckable(0, true, true)
+        menu.add(0, FEED_FRONTPAGE, 0, "Front page")
+            .isChecked = feedKind == "frontpage"
+        menu.add(0, FEED_POPULAR, 0, "Popular")
+            .isChecked = feedKind == "popular"
+        menu.add(0, FEED_ALL, 0, "r/all")
+            .isChecked = feedKind == "all"
+        menu.add(0, FEED_GOTO, 0, "Go to subreddit…")
+        menu.add(0, FEED_FAVOURITES, 0, "Favourites…")
+        Prefs.customSubreddits().forEachIndexed { index, entry ->
+            menu.add(0, FEED_CUSTOM_BASE + index, 10 + index, entry.name)
+                .isChecked = feedKind == "combination" && entry.subreddits == feedSubreddit
+        }
+        menu.add(0, FEED_CUSTOM_MANAGE, 90, "Manage custom subreddits…")
+    }
+
     override fun onListingMenu(menu: Menu) {
         val feed = menu.addSubMenu(0, MENU_FEED, 2, "Feed")
-        feed.add(0, FEED_FRONTPAGE, 0, "Front page")
-        feed.add(0, FEED_POPULAR, 0, "Popular")
-        feed.add(0, FEED_ALL, 0, "r/all")
-        feed.add(0, FEED_GOTO, 0, "Go to subreddit…")
-        feed.add(0, FEED_FAVOURITES, 0, "Favourites…")
-        Prefs.customSubreddits().forEachIndexed { index, entry ->
-            feed.add(0, FEED_CUSTOM_BASE + index, 10 + index, entry.name)
-        }
-        feed.add(0, FEED_CUSTOM_MANAGE, 90, "Manage custom subreddits…")
+        addFeedItems(feed)
         menu.add(0, MENU_SEARCH_POSTS, 3, "Search posts…")
         menu.add(0, MENU_SAVED, 4, "Saved posts")
         menu.add(0, MENU_INBOX, 5, "Inbox").isVisible = AccountManager.isLoggedIn()

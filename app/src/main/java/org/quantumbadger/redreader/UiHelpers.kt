@@ -76,6 +76,14 @@ object UiHelpers {
         return if (w > 0 && h > 0) Pair(w, h) else null
     }
 
+    /**
+     * Source URL of the inline-media range covering [offset] (half-open
+     * [start, end)), or null when the offset sits on plain text or a span
+     * without a source. Ranges come from ImageSpans in a comment body.
+     */
+    fun inlineMediaUrlAtOffset(ranges: List<Triple<Int, Int, String>>, offset: Int): String? =
+        ranges.firstOrNull { offset >= it.first && offset < it.second && it.third.isNotEmpty() }?.third
+
     /** Resolves a theme color attribute (framework or RR custom attrs).
      *  The fallback is night-aware so a missing attribute can never
      *  resolve to invisible black-on-dark (or white-on-light). */

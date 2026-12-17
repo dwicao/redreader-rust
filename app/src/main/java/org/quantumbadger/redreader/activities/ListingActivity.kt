@@ -119,6 +119,8 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
                 override fun onHeaderImage(post: RustPost) = openImage(post)
                 override fun onCommentMenu(comment: RustComment, anchor: View) =
                     showUserCommentMenu(comment, anchor)
+                override fun onCommentMediaMenu(url: String, anchor: View) =
+                    showCommentMediaMenu(url, anchor)
                 override fun onAuthorClick(author: String) = openUserPosts(author)
                 override fun onMoreClick(more: RustMore, position: Int) {
                     UiHelpers.toast(this@ListingActivity, "Load more is available in the post view")
@@ -359,22 +361,34 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
         menu.add(0, MENU_REFRESH, 0, "Refresh")
         if (sortMenuEnabled()) {
             val sortMenu = menu.addSubMenu(0, MENU_SORT, 1, "Sort")
-            listOf("best", "hot", "new", "rising", "controversial", "top", "gilded")
-                .forEachIndexed { index, value ->
-                    sortMenu.add(0, MENU_SORT_BASE + index, 0, value.replaceFirstChar { it.uppercase() })
-                }
+            buildSortMenuItems(sortMenu)
             // Post-type filter submenu (Text/Image/Video/GIF/Link), applied
             // Rust-side by classify_post; check state refreshed per open.
             val typeMenu = menu.addSubMenu(0, MENU_TYPE, 2, "Filter type")
-            typeMenu.setGroupCheckable(7, true, true)
-            listOf("all", "text", "image", "multi", "video", "gif", "link")
-                .forEachIndexed { index, value ->
-                    typeMenu.add(7, MENU_TYPE_BASE + index, 0, value.replaceFirstChar { it.uppercase() })
-                        .isChecked = Prefs.postTypeFilter == value
-                }
+            buildFilterMenuItems(typeMenu)
         }
         onListingMenu(menu)
         return true
+    }
+
+    /** Sort choices with the current one checked; shared by overflow + home selector. */
+    protected fun buildSortMenuItems(menu: Menu) {
+        menu.setGroupCheckable(8, true, true)
+        listOf("best", "hot", "new", "rising", "controversial", "top", "gilded")
+            .forEachIndexed { index, value ->
+                menu.add(8, MENU_SORT_BASE + index, 0, value.replaceFirstChar { it.uppercase() })
+                    .isChecked = sort == value
+            }
+    }
+
+    /** Post-type filter choices; shared by overflow menu and home selector. */
+    protected fun buildFilterMenuItems(menu: Menu) {
+        menu.setGroupCheckable(7, true, true)
+        listOf("all", "text", "image", "multi", "video", "gif", "link")
+            .forEachIndexed { index, value ->
+                menu.add(7, MENU_TYPE_BASE + index, 0, value.replaceFirstChar { it.uppercase() })
+                    .isChecked = Prefs.postTypeFilter == value
+            }
     }
 
     protected open fun sortMenuEnabled(): Boolean = true
@@ -396,6 +410,7 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
             in MENU_TYPE_BASE until MENU_TYPE_BASE + 16 -> {
                 val values = listOf("all", "text", "image", "multi", "video", "gif", "link")
                 Prefs.postTypeFilter = values.getOrNull(item.itemId - MENU_TYPE_BASE) ?: "all"
+                refreshTitle()
                 loadInitial(fresh = true)
                 true
             }
@@ -618,8 +633,10 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
     }
 
     /** Download the post's media into the gallery (Pictures/Movies/RedReader). */
-    protected fun saveMedia(post: RustPost) {
-        val url = savableMediaUrl(post)
+    protected fun saveMedia(post: RustPost) = saveMediaFromUrl(savableMediaUrl(post))
+
+    /** Download [url] (post media or a comment's inline image/GIF) to the gallery. */
+    protected fun saveMediaFromUrl(url: String) {
         if (url.isEmpty()) {
             UiHelpers.toast(this, "No media to save")
             return
@@ -698,6 +715,23 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
             .setNegativeButton(android.R.string.cancel, null)
             .show()
         return false
+    }
+
+    /** Menu for a long-press on an inline image/GIF inside a comment. */
+    private fun showCommentMediaMenu(url: String, anchor: View) {
+        val popup = UiHelpers.popupMenu(this, anchor)
+        popup.menu.add(0, 1, 0, "Save media")
+        popup.menu.add(0, 2, 0, "Open image")
+        popup.menu.add(0, 3, 0, "Copy image URL")
+        popup.setOnMenuItemClickListener { item ->
+            when (item.itemId) {
+                1 -> saveMediaFromUrl(url)
+                2 -> startActivity(ImageViewActivity.intent(this, url, ""))
+                3 -> UiHelpers.copyToClipboard(this, "image URL", url)
+            }
+            true
+        }
+        popup.show()
     }
 
     private fun showUserCommentMenu(comment: RustComment, anchor: View) {
