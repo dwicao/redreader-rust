@@ -16,6 +16,7 @@ import org.json.JSONObject
 import org.quantumbadger.redreader.AccountManager
 import org.quantumbadger.redreader.BaseActivity
 import org.quantumbadger.redreader.LinkHandler
+import org.quantumbadger.redreader.MediaSaver
 import org.quantumbadger.redreader.Prefs
 import org.quantumbadger.redreader.R
 import org.quantumbadger.redreader.RedditApi
@@ -560,6 +561,9 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
         } else if (post.displayImageUrl.isNotEmpty() && !post.isSelf) {
             menu.add(0, 4, 0, "View image")
         }
+        if (savableMediaUrl(post).isNotEmpty()) {
+            menu.add(0, 14, 4, "Save media")
+        }
         menu.add(0, 5, 0, if (post.saved) "Unsave" else "Save")
         menu.add(0, 6, 0, "Hide post")
         menu.add(0, 7, 0, "Share")
@@ -586,10 +590,39 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
                 11 -> voteOnPost(post, -1)
                 12 -> onSubredditClick(post.subreddit)
                 13 -> openUserPosts(post.author)
+                14 -> saveMedia(post)
             }
             true
         }
         popup.show()
+    }
+
+    /** Best single media URL to save for [post] ("" = nothing savable). */
+    protected fun savableMediaUrl(post: RustPost): String = when {
+        post.isGallery -> post.galleryItems.firstOrNull { it.url.isNotEmpty() }?.url ?: ""
+        post.mediaVideoUrl.isNotEmpty() -> post.mediaVideoUrl
+        post.isSelf -> ""
+        else -> post.fullImageUrl.ifEmpty { post.displayImageUrl }
+    }
+
+    /** Download the post's media into the gallery (Pictures/Movies/RedReader). */
+    protected fun saveMedia(post: RustPost) {
+        val url = savableMediaUrl(post)
+        if (url.isEmpty()) {
+            UiHelpers.toast(this, "No media to save")
+            return
+        }
+        UiHelpers.toast(this, "Saving media…")
+        apiCall(
+            block = { MediaSaver.saveFromUrl(this, url) },
+            ui = { ok ->
+                UiHelpers.toast(
+                    this,
+                    if (ok) "Saved to gallery (RedReader)" else "Save failed (see Download/redreader-rust log)"
+                )
+            },
+            onError = { e -> UiHelpers.toast(this, e.message ?: "Save failed") }
+        )
     }
 
     protected fun toggleSave(post: RustPost) {

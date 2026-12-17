@@ -83,6 +83,10 @@ class ImageViewActivity : BaseActivity() {
         nextButton = findViewById(R.id.next_button)
         prevButton.setOnClickListener { goToPage(currentIndex - 1) }
         nextButton.setOnClickListener { goToPage(currentIndex + 1) }
+        playerView.setOnLongClickListener {
+            showImageMenu()
+            true
+        }
         dashUrlExtra = intent.getStringExtra(EXTRA_DASH_URL).orEmpty()
 
         val passedUrls = intent.getStringArrayListExtra(EXTRA_URLS)
@@ -611,6 +615,11 @@ class ImageViewActivity : BaseActivity() {
                     toggleBars()
                     return true
                 }
+                // The custom touch listener consumes every event, which
+                // bypasses framework long-press — so surface it here.
+                override fun onLongPress(e: MotionEvent) {
+                    showImageMenu()
+                }
                 override fun onFling(
                     e1: MotionEvent?, e2: MotionEvent, velocityX: Float, velocityY: Float
                 ): Boolean = handleGalleryFling(e1, e2, velocityX, velocityY)
@@ -659,6 +668,26 @@ class ImageViewActivity : BaseActivity() {
         }
     }
 
+    /** Save the currently shown page (image/GIF/video) to the gallery. */
+    private fun saveCurrentMedia() {
+        val url = imageUrl
+        if (url.isEmpty()) {
+            UiHelpers.toast(this, "No media to save")
+            return
+        }
+        UiHelpers.toast(this, "Saving media…")
+        apiCall(
+            block = { org.quantumbadger.redreader.MediaSaver.saveFromUrl(this, url) },
+            ui = { ok ->
+                UiHelpers.toast(
+                    this,
+                    if (ok) "Saved to gallery (RedReader)" else "Save failed (see Download/redreader-rust log)"
+                )
+            },
+            onError = { e -> UiHelpers.toast(this, e.message ?: "Save failed") }
+        )
+    }
+
     private fun showImageMenu() {
         val anchor = if (webView.visibility == View.VISIBLE) webView else imageView
         val popup = PopupMenu(this, anchor)
@@ -666,6 +695,7 @@ class ImageViewActivity : BaseActivity() {
         popup.menu.add(0, 2, 0, "Copy URL")
         popup.menu.add(0, 3, 0, "Open in browser")
         popup.menu.add(0, 4, 0, "Upload to Imgur")
+        popup.menu.add(0, 5, 0, "Save media")
         popup.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 1 -> apiCall(
@@ -689,6 +719,7 @@ class ImageViewActivity : BaseActivity() {
                 2 -> UiHelpers.copyToClipboard(this, "url", imageUrl)
                 3 -> UiHelpers.openExternal(this, imageUrl)
                 4 -> startActivity(ImgurUploadActivity.intent(this, imageUrl))
+                5 -> saveCurrentMedia()
             }
             true
         }

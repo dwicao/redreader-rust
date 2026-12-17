@@ -1,9 +1,9 @@
 {
-  "version": "1.63-rust25",
-  "versionCode": 193,
-  "tag": "v1.63-rust25",
-  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.63-rust25/RedReaderRust-v1.63-rust25.apk",
+  "version": "1.63-rust26",
+  "versionCode": 194,
+  "tag": "v1.63-rust26",
+  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.63-rust26/RedReaderRust-v1.63-rust26.apk",
   "sha256": "",
   "size": 0,
-  "releaseNotes": "Update downloads now show a horizontal progress bar with percent and downloaded/total size, and can be cancelled mid-download (Cancel button or dismissing the dialog stops the transfer and deletes the partial file). Indeterminate progress is shown when the server sends no content length."
+  "releaseNotes": "Save media: long-pressing a post card in list/grid now offers Save media (gallery first image, video, GIF or full-size image) into Pictures/RedReader or Movies/RedReader via MediaStore. In the image/video viewer, long-press now reliably opens the menu (previously the custom touch listener swallowed it) and the menu gains Save media for the current page, streaming to the gallery without holding the payload in memory."
 }
