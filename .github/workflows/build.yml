@@ -92,7 +92,11 @@ jobs:
         run: |
           APK=app/build/outputs/apk/release/app-release.apk
           ls -lh "$APK"
+          echo "APK bytes: $(stat -c%s "$APK")"
           unzip -l "$APK" | grep -E "lib/arm64-v8a/libredreader_core\.so" || { echo "::error::libredreader_core.so missing from APK"; exit 1; }
+          SO_SIZE=$(unzip -l "$APK" | awk '/lib\/arm64-v8a\/libredreader_core\.so/{print $1}')
+          echo "libredreader_core.so uncompressed bytes: $SO_SIZE"
+          sha256sum "$APK"
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
           CERTS=$("$APKSIGNER" verify --print-certs "$APK")
           echo "$CERTS"

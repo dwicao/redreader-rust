@@ -247,7 +247,11 @@ open class CommentListingActivity : BaseActivity(), CommentAdapter.Callbacks {
                     ImageViewActivity.intent(this, post.findUrl, post.title, post.mediaDashUrl)
                 )
             else -> startActivity(
-                ImageViewActivity.intent(this, post.displayImageUrl.ifEmpty { post.findUrl }, post.title)
+                ImageViewActivity.intent(
+                    this,
+                    post.fullImageUrl.ifEmpty { post.displayImageUrl }.ifEmpty { post.findUrl },
+                    post.title
+                )
             )
         }
     }

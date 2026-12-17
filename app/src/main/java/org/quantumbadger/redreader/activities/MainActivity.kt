@@ -59,6 +59,12 @@ class MainActivity : ListingActivity() {
         invalidateOptionsMenu()
     }
 
+    override fun onPause() {
+        super.onPause()
+        // Fase 0 perf baseline: flush JNI counters to Download/redreader-rust/.
+        org.quantumbadger.redreader.RustCore.dumpPerf()
+    }
+
     override fun onListingMenu(menu: Menu) {
         val feed = menu.addSubMenu(0, MENU_FEED, 2, "Feed")
         feed.add(0, FEED_FRONTPAGE, 0, "Front page")

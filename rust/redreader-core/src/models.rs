@@ -7,7 +7,7 @@
 
 use serde_json::{json, Value};
 
-use crate::util::{html_unescape, split_fullname};
+use crate::util::{full_image_url, html_unescape, split_fullname};
 
 fn s(v: &Value, key: &str) -> String {
     v.get(key).and_then(|x| x.as_str()).unwrap_or("").to_string()
@@ -185,6 +185,16 @@ pub fn normalize_post(d: &Value) -> Value {
 
     let gallery_items = normalize_gallery_items(d);
 
+    // HD source for the fullscreen viewer: gallery original, else preview
+    // source, else the direct post URL, else thumbnail (last resort).
+    let gallery_url = gallery_items
+        .as_array()
+        .and_then(|arr| arr.first())
+        .and_then(|first| first.get("url"))
+        .and_then(|u| u.as_str())
+        .unwrap_or("");
+    let full_image_url = full_image_url(gallery_url, &preview_source, &find_url, &thumbnail);
+
     json!({
         "kind": "post",
         "id": id,
@@ -221,6 +231,7 @@ pub fn normalize_post(d: &Value) -> Value {
         "thumbnail": thumbnail,
         "thumbnailRaw": thumbnail_raw,
         "previewSource": preview_source,
+        "fullImageUrl": full_image_url,
         "previewResolutions": preview_resolutions,
         "previewResolutionDetails": preview_resolution_details,
         "mediaVideoUrl": media_video,
@@ -616,6 +627,32 @@ mod tests {
         assert_eq!(n["kind"], "post");
         assert_eq!(n["mediaAudioUrl"], "https://v.redd.it/x/DASH_audio.mp4");
         assert_eq!(n["mediaDashUrl"], "https://v.redd.it/x/DASHPlaylist.mpd");
+    }
+
+    #[test]
+    fn full_image_url_skips_thumbnail() {
+        // Regression: a tapped grid thumbnail opened the small Reddit
+        // thumbnail fullscreen (blurry). fullImageUrl must be the HD
+        // preview source / direct post URL instead.
+        let post = json!({
+            "id": "hd1", "name": "t3_hd1", "title": "HD", "author": "u", "subreddit": "s",
+            "num_comments": 0, "score": 1, "permalink": "/r/s/comments/hd1",
+            "created_utc": 1700000000.0, "url": "https://i.redd.it/original-photo.jpg",
+            "thumbnail": "https://i.redd.it/tiny-thumb.jpg",
+            "preview": {"images": [{"source": {"url": "https://i.redd.it/full-preview.jpg", "width": 4032, "height": 3024}}]}
+        });
+        let n = normalize_post(&post);
+        assert_eq!(n["fullImageUrl"], "https://i.redd.it/full-preview.jpg");
+
+        // No preview: the direct post URL is the HD original.
+        let post2 = json!({
+            "id": "hd2", "name": "t3_hd2", "title": "HD2", "author": "u", "subreddit": "s",
+            "num_comments": 0, "score": 1, "permalink": "/r/s/comments/hd2",
+            "created_utc": 1700000000.0, "url": "https://i.redd.it/direct-original.png",
+            "thumbnail": "https://i.redd.it/tiny-thumb.jpg"
+        });
+        let n2 = normalize_post(&post2);
+        assert_eq!(n2["fullImageUrl"], "https://i.redd.it/direct-original.png");
     }
 
     #[test]

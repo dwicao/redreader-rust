@@ -28,14 +28,54 @@ object RustCore {
     /** JNI entry point implemented in Rust (`Java_org_quantumbadger_redreader_RustCore_nativeCall`). */
     external fun nativeCall(method: String, argsJson: String): String
 
+    // --- Performance counters (Fase 0 audit baseline) ---------------------
+    // count + total nanos per JNI method, dumped to Download/redreader-rust/
+    // via CrashLog when the app backgrounds (MainActivity.onPause) so
+    // before/after optimisation rounds can be compared on-device.
+    private val perfStats = java.util.concurrent.ConcurrentHashMap<String, LongArray>()
+
+    private fun recordPerf(method: String, elapsedNs: Long) {
+        val slot = perfStats.computeIfAbsent(method) { LongArray(2) }
+        synchronized(slot) {
+            slot[0]++
+            slot[1] += elapsedNs
+        }
+    }
+
+    fun perfSnapshot(): String {
+        val rows = perfStats.entries.map { (method, slot) ->
+            val (count, totalNs) = synchronized(slot) { slot[0] to slot[1] }
+            Triple(method, count, totalNs)
+        }.sortedByDescending { it.third }
+        return rows.joinToString("\n") { (method, count, totalNs) ->
+            val avgMs = if (count > 0) totalNs / 1_000_000.0 / count else 0.0
+            "jni $method count=$count avgMs=${"%.3f".format(avgMs)} totalMs=${totalNs / 1_000_000}"
+        }
+    }
+
+    /** Write the accumulated counters to the daily log and reset them. */
+    fun dumpPerf() {
+        if (perfStats.isEmpty()) return
+        val snapshot = perfSnapshot()
+        perfStats.values.forEach { slot -> synchronized(slot) { slot[0] = 0; slot[1] = 0 } }
+        if (snapshot.isNotEmpty()) {
+            CrashLog.log("Perf", "\n$snapshot")
+        }
+    }
+
     /** Calls [method] with [args] and returns the result object. */
     fun call(method: String, args: JSONObject = JSONObject()): JSONObject {
         check(available) { "Rust core library (libredreader_core.so) is not available" }
-        val raw = nativeCall(method, args.toString())
-        val result = runCatching { JSONObject(raw) }
-            .getOrElse { throw RustCoreException("Bad Rust result for $method: $raw") }
-        result.optString("error").takeIf { it.isNotEmpty() }?.let { throw RustCoreException(it) }
-        return result
+        val startNs = System.nanoTime()
+        try {
+            val raw = nativeCall(method, args.toString())
+            val result = runCatching { JSONObject(raw) }
+                .getOrElse { throw RustCoreException("Bad Rust result for $method: $raw") }
+            result.optString("error").takeIf { it.isNotEmpty() }?.let { throw RustCoreException(it) }
+            return result
+        } finally {
+            recordPerf(method, System.nanoTime() - startNs)
+        }
     }
 
     fun callOrNull(method: String, args: JSONObject = JSONObject()): JSONObject? =

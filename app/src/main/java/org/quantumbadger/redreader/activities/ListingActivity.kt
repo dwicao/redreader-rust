@@ -493,7 +493,10 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
                 )
             }
             else -> {
-                val url = post.displayImageUrl.ifEmpty { post.findUrl }
+                // HD source from the Rust core (preview source / direct
+                // post URL), never the small thumbnail.
+                val url = post.fullImageUrl.ifEmpty { post.displayImageUrl }
+                    .ifEmpty { post.findUrl }
                 startActivity(ImageViewActivity.intent(this, url, post.title))
             }
         }

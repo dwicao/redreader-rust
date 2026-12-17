@@ -1,9 +1,9 @@
 {
-  "version": "1.63-rust19",
-  "versionCode": 187,
-  "tag": "v1.63-rust19",
-  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.63-rust19/RedReaderRust-v1.63-rust19.apk",
+  "version": "1.63-rust20",
+  "versionCode": 188,
+  "tag": "v1.63-rust20",
+  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.63-rust20/RedReaderRust-v1.63-rust20.apk",
   "sha256": "",
   "size": 0,
-  "releaseNotes": "Coverage squeeze: infinite-scroll chain-fetch gating, listing-args building for both listing screens, gallery swipe classification, and toolbar contrast-color choice now live in the Rust core with tests. Rust share: 57.7% of the logic layer, 33.5% of all production lines. The remaining Kotlin is Android-framework glue (views, intents, MediaStore/file IO, bitmap decode) plus thin JNI wrappers and data-class definitions, which is the floor for this hybrid architecture."
+  "releaseNotes": "Performance audit phase 0 (baseline) + HD viewer fix. Tapping a grid thumbnail now opens the full-resolution image in the in-app viewer instead of Reddit's small thumbnail (which looked blurred fullscreen): the Rust core computes fullImageUrl at parse time (gallery original, else preview source, else direct post URL, thumbnail only as last resort) and both viewer entry points use it. JNI calls are now timed per method and flushed to Download/redreader-rust/perf.log when the app backgrounds, and CI reports APK/.so sizes (rust19 baseline: APK 6613509 bytes, .so 1229032 bytes unstripped)."
 }

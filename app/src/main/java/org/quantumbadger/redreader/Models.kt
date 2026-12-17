@@ -77,11 +77,17 @@ data class RustPost(
     val mediaDashUrl: String = ""
 ) {
     val isGallery: Boolean get() = galleryItems.isNotEmpty()
+    /** HD source computed by the Rust core at parse time (see util.full_image_url). */
+    val fullImageUrl: String = ""
+
     val displayImageUrl: String
         get() = when {
             isGallery -> galleryItems.firstOrNull()?.url ?: ""
-            thumbnail.isNotEmpty() -> thumbnail
+            // Preview source (full-size rendition) before the small Reddit
+            // thumbnail: preferring the thumbnail made tapped grid images
+            // open blurred in the fullscreen viewer.
             previewSource.isNotEmpty() -> previewSource
+            thumbnail.isNotEmpty() -> thumbnail
             else -> ""
         }
 
@@ -142,6 +148,7 @@ data class RustPost(
                 authorFlairText = o.optString("authorFlairText"),
                 thumbnail = o.optString("thumbnail"),
                 previewSource = o.optString("previewSource"),
+                fullImageUrl = o.optString("fullImageUrl"),
                 previewResolutions = resolutions,
                 previewResolutionDetails = resolutionDetails,
                 mediaVideoUrl = o.optString("mediaVideoUrl"),

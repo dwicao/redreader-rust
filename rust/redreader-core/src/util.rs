@@ -217,6 +217,47 @@ pub fn is_webm_url(url: &str) -> bool {
     lower_stripped(url).ends_with(".webm")
 }
 
+/// True when the URL itself points straight at an image file (extension
+/// or a Reddit image host), as opposed to an article/web page.
+pub fn is_direct_image_url(url: &str) -> bool {
+    if url.is_empty() {
+        return false;
+    }
+    let u = lower_stripped(url);
+    u.ends_with(".jpg")
+        || u.ends_with(".jpeg")
+        || u.ends_with(".png")
+        || u.ends_with(".webp")
+        || u.ends_with(".avif")
+        || u.ends_with(".bmp")
+        || u.contains("i.redd.it/")
+        || u.contains("preview.redd.it/")
+        || u.contains("external-preview.redd.it/")
+}
+
+/// Full-resolution image URL for the in-app viewer, in priority order:
+/// gallery original, preview source (largest preview rendition), the
+/// post's own direct image link, and only last the small Reddit
+/// `thumbnail` — showing that thumbnail fullscreen is what made tapped
+/// grid images look blurred. Returns "" when nothing usable exists.
+pub fn full_image_url(
+    gallery_url: &str,
+    preview_source: &str,
+    find_url: &str,
+    thumbnail: &str,
+) -> String {
+    if !gallery_url.is_empty() {
+        return gallery_url.to_string();
+    }
+    if !preview_source.is_empty() {
+        return preview_source.to_string();
+    }
+    if is_direct_image_url(find_url) {
+        return find_url.to_string();
+    }
+    thumbnail.to_string()
+}
+
 /// Media kind for one viewer page: "video" | "gif" | "image".
 pub fn media_kind_for_url(url: &str) -> &'static str {
     if is_video_file_url(url) {
@@ -750,6 +791,35 @@ mod tests {
 
     fn hex_of(bytes: &[u8]) -> String {
         bytes.iter().map(|b| format!("{:02x}", b)).collect()
+    }
+
+    #[test]
+    fn full_image_url_prefers_hd_over_thumbnail() {
+        // The reported blur bug: thumbnail present + preview source present
+        // must yield the preview source, never the small thumbnail.
+        assert_eq!(
+            full_image_url("", "https://i.redd.it/full.jpg", "https://i.redd.it/x.jpg", "https://i.redd.it/t.jpg"),
+            "https://i.redd.it/full.jpg"
+        );
+        // Gallery original beats everything.
+        assert_eq!(
+            full_image_url("https://i.redd.it/g.jpg", "https://i.redd.it/full.jpg", "", "https://i.redd.it/t.jpg"),
+            "https://i.redd.it/g.jpg"
+        );
+        // No preview source: a direct image post URL is the HD original.
+        assert_eq!(
+            full_image_url("", "", "https://i.redd.it/orig.png?width=4032", "https://i.redd.it/t.jpg"),
+            "https://i.redd.it/orig.png?width=4032"
+        );
+        // Article page is not an image: fall back to thumbnail.
+        assert_eq!(
+            full_image_url("", "", "https://example.com/article", "https://i.redd.it/t.jpg"),
+            "https://i.redd.it/t.jpg"
+        );
+        assert_eq!(full_image_url("", "", "", ""), "");
+        assert!(is_direct_image_url("https://preview.redd.it/abc.jpeg?width=736"));
+        assert!(!is_direct_image_url("https://www.reddit.com/r/x/comments/abc"));
+        assert!(!is_direct_image_url(""));
     }
 
     #[test]

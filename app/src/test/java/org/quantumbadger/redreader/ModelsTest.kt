@@ -35,6 +35,41 @@ class ModelsTest {
     }
 
     @Test
+    fun displayAndFullImagePreferHdOverThumbnail() {
+        // Regression: tapped grid thumbnails opened blurred because
+        // displayImageUrl preferred the small Reddit thumbnail over the
+        // full-size preview source the Rust core provides.
+        val json = JSONObject(
+            """
+            {"kind":"post","id":"p3","name":"t3_p3","title":"T","author":"u",
+             "subreddit":"android","numComments":0,"score":1,"createdUtc":1700000000.0,
+             "thumbnail":"https://i.redd.it/tiny-thumb.jpg",
+             "previewSource":"https://i.redd.it/full-size.jpg",
+             "fullImageUrl":"https://i.redd.it/full-size.jpg",
+             "findUrl":"https://i.redd.it/full-size.jpg"}
+            """.trimIndent()
+        )
+        val post = RustPost.fromJson(json)
+        assertEquals("https://i.redd.it/full-size.jpg", post.displayImageUrl)
+        assertEquals("https://i.redd.it/full-size.jpg", post.fullImageUrl)
+    }
+
+    @Test
+    fun displayImageFallsBackToThumbnailLast() {
+        val json = JSONObject(
+            """
+            {"kind":"post","id":"p4","name":"t3_p4","title":"T","author":"u",
+             "subreddit":"android","numComments":0,"score":1,"createdUtc":1700000000.0,
+             "thumbnail":"https://i.redd.it/only-thumb.jpg",
+             "findUrl":"https://example.com/article"}
+            """.trimIndent()
+        )
+        val post = RustPost.fromJson(json)
+        assertEquals("https://i.redd.it/only-thumb.jpg", post.displayImageUrl)
+        assertEquals("", post.fullImageUrl)
+    }
+
+    @Test
     fun commentFromJsonMapsDepth() {
         val json = JSONObject(
             """{"kind":"comment","id":"c1","name":"t1_c1","author":"a","body":"hi",
