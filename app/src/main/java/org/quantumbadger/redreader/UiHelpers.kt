@@ -529,8 +529,10 @@ object UiHelpers {
             // fall back to a BitmapFactory first-frame decode below so the
             // image still shows instead of vanishing.
             val mime = UiHelpers.sniffImageMime(bytes)
-            val animatedCapable = mime == "gif" || mime == "webp"
-            if (animatedCapable && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val animatedCapable = mime == "gif" || mime == "webp" || mime == "avif"
+            if (animatedCapable && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
+                (mime != "avif" || Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+            ) {
                 try {
                     val drawable = ImageDecoder.decodeDrawable(
                         ImageDecoder.createSource(ByteBuffer.wrap(bytes))

@@ -1,9 +1,9 @@
 {
-  "version": "1.63-rust26",
-  "versionCode": 194,
-  "tag": "v1.63-rust26",
-  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.63-rust26/RedReaderRust-v1.63-rust26.apk",
+  "version": "1.63-rust27",
+  "versionCode": 195,
+  "tag": "v1.63-rust27",
+  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.63-rust27/RedReaderRust-v1.63-rust27.apk",
   "sha256": "",
   "size": 0,
-  "releaseNotes": "Save media: long-pressing a post card in list/grid now offers Save media (gallery first image, video, GIF or full-size image) into Pictures/RedReader or Movies/RedReader via MediaStore. In the image/video viewer, long-press now reliably opens the menu (previously the custom touch listener swallowed it) and the menu gains Save media for the current page, streaming to the gallery without holding the payload in memory."
+  "releaseNotes": "Inline external-preview.redd.it images/GIFs in comments: recognised as direct image hosts in the markdown core (parity with util), strict Accept: image/gif for GIF URLs (the image/* fallback let CDNs answer AVIF/WebP for .gif URLs), AVIF sniffing + ImageDecoder routing on API 31+, and download failures now log HTTP status/content-type to Download/redreader-rust instead of failing silently."
 }

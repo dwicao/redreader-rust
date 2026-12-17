@@ -330,7 +330,10 @@ fn is_direct_image_url(url: &str) -> bool {
         .next()
         .unwrap_or(url)
         .to_ascii_lowercase();
-    if clean.contains("://preview.redd.it/") || clean.contains("://i.redd.it/") {
+    if clean.contains("://preview.redd.it/")
+        || clean.contains("://i.redd.it/")
+        || clean.contains("://external-preview.redd.it/")
+    {
         return true;
     }
     [".jpg", ".jpeg", ".png", ".webp", ".gif"]
@@ -840,6 +843,20 @@ mod tests {
         );
         assert!(
             html.contains("<img src=\"https://preview.redd.it/x.jpg?width=1080\""),
+            "got: {}",
+            html
+        );
+    }
+
+    #[test]
+    fn md_bare_external_preview_gif_inline() {
+        // Regression: external-preview.redd.it GIFs in comments did not
+        // render inline (host not recognised as a direct image host).
+        let html = markdown_to_html(
+            "wow https://external-preview.redd.it/D9gIbD36xyz.gif?auto=webp&s=428594a1 done",
+        );
+        assert!(
+            html.contains("<img src=\"https://external-preview.redd.it/D9gIbD36xyz.gif"),
             "got: {}",
             html
         );

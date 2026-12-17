@@ -271,7 +271,7 @@ pub fn media_kind_for_url(url: &str) -> &'static str {
 
 /// Sniffs the actual image format from leading bytes given as hex (the
 /// Kotlin shell sends the first 16 bytes; CDNs may transcode, so the URL
-/// extension is not trustworthy): "gif" | "jpeg" | "png" | "webp".
+/// extension is not trustworthy): "gif" | "jpeg" | "png" | "webp" | "avif".
 pub fn sniff_image_mime_hex(hex: &str) -> Option<&'static str> {
     let bytes = decode_hex(hex)?;
     let b = |i: usize| bytes.get(i).copied();
@@ -296,6 +296,18 @@ pub fn sniff_image_mime_hex(hex: &str) -> Option<&'static str> {
         && b(11) == Some(0x50)
     {
         Some("webp")
+    } else if bytes.len() >= 12
+        && b(4) == Some(0x66) // f
+        && b(5) == Some(0x74) // t
+        && b(6) == Some(0x79) // y
+        && b(7) == Some(0x70) // p
+        && b(8) == Some(0x61) // a
+        && b(9) == Some(0x76) // v
+        && b(10) == Some(0x69) // i
+        && b(11) == Some(0x66) // f (or 's' for sequence)
+        && (b(11) == Some(0x66) || b(11) == Some(0x73))
+    {
+        Some("avif")
     } else {
         None
     }
@@ -853,6 +865,11 @@ mod tests {
             sniff_image_mime_hex(&hex_of(b"RIFF\x00\x00\x00\x00WEBP")),
             Some("webp")
         );
+        // AVIF: ISO-BMFF `ftypavif` at offset 4 (CDNs may serve AVIF for
+        // .gif URLs when the Accept header allows image/*).
+        assert_eq!(sniff_image_mime_hex(&hex_of(b"\x00\x00\x00\x18ftypavif")), Some("avif"));
+        assert_eq!(sniff_image_mime_hex(&hex_of(b"\x00\x00\x00\x18ftypavis")), Some("avif"));
+        assert_eq!(sniff_image_mime_hex(&hex_of(b"\x00\x00\x00\x18ftypmp42")), None);
         assert_eq!(sniff_image_mime_hex(""), None);
         assert_eq!(sniff_image_mime_hex(&hex_of(b"GI")), None);
         assert_eq!(sniff_image_mime_hex(&hex_of(b"hello world!")), None);

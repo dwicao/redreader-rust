@@ -127,14 +127,23 @@ object ImageLoader {
             conn.setRequestProperty("User-Agent", AccountManager.userAgent)
             // GIFs must come back as GIF bytes: preferring webp/avif here
             // makes CDNs transcode them into animated WebP, which older
-            // ImageDecoder versions cannot decode inline.
+            // ImageDecoder versions cannot decode inline. Strict
+            // image/gif only — the image/* fallback let CDNs answer
+            // AVIF/WebP for .gif URLs (external-preview included).
             val accept = if (UiHelpers.isGifUrl(url)) {
-                "image/gif,image/*;q=0.8"
+                "image/gif"
             } else {
                 "image/webp,image/avif,image/*;q=0.8"
             }
             conn.setRequestProperty("Accept", accept)
-            if (conn.responseCode !in 200..299) return false
+            val code = conn.responseCode
+            if (code !in 200..299) {
+                CrashLog.log(
+                    "ImageLoader",
+                    "download HTTP $code contentType=${conn.contentType} url=$url"
+                )
+                return false
+            }
             conn.inputStream.use { input ->
                 tmp.outputStream().use { output -> input.copyTo(output, 64 * 1024) }
             }
@@ -144,6 +153,7 @@ object ImageLoader {
             }
             true
         } catch (e: Exception) {
+            CrashLog.log("ImageLoader", "download failed url=$url", e)
             runCatching { tmp.delete() }
             false
         }
