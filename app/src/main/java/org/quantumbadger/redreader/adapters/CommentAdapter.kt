@@ -3,6 +3,7 @@ package org.quantumbadger.redreader.adapters
 import android.content.res.Configuration
 import android.graphics.Canvas
 import org.json.JSONObject
+import org.quantumbadger.redreader.RustCore
 import android.graphics.Color
 import android.graphics.ColorFilter
 import android.graphics.Paint
