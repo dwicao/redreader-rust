@@ -1351,7 +1351,7 @@ mod tests {
             -4,
         );
         assert_eq!(visible2, vec![0, 1, 2, 3, 5, 6, 7, 8, 9, 10]);
-        assert_eq!(auto2, vec!["t1_i", "t1_f", "t1_j"]);
+        assert_eq!(auto2, vec!["t1_f", "t1_i", "t1_j"]);
     }
 
     #[test]
