@@ -1,6 +1,8 @@
 package org.quantumbadger.redreader.adapters
 
+import android.content.Context
 import android.graphics.Color
+import android.graphics.drawable.Drawable
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -29,6 +31,53 @@ class PostAdapter(
 
     /** Column count of the hosting list (for pre-sizing thumbnails). */
     var spanCount: Int = 1
+
+    // --- Prefs/theme snapshot (perf phase 2) --------------------------------
+    // Font scales, NSFW flag and resolved theme colours are read from
+    // SharedPreferences / theme attrs ONCE per refreshPrefs() call (from
+    // ListingActivity.onResume), not on every bind while scrolling.
+    private var prefsReady = false
+    private var showNsfwCached = false
+    private var postsScale = 1f
+    private var subtitlesScale = 1f
+    private var bodyScale = 1f
+    private var linksScale = 1f
+    private var primaryColor = Color.WHITE
+    private var readColor = Color.GRAY
+
+    /** Re-read prefs/theme; returns true when a value actually changed. */
+    fun refreshPrefs(context: Context): Boolean {
+        val typed = context.obtainStyledAttributes(intArrayOf(android.R.attr.textColorPrimary))
+        val newPrimary = typed.getColor(0, Color.WHITE)
+        typed.recycle()
+        val newShowNsfw = Prefs.showNsfw(context)
+        val newPosts = Prefs.fontScaleFor(context, R.string.pref_appearance_fontscale_posts_key)
+        val newSubs = Prefs.fontScaleFor(context, R.string.pref_appearance_fontscale_post_subtitles_key)
+        val newBody = Prefs.fontScaleFor(context, R.string.pref_appearance_fontscale_bodytext_key)
+        val newLinks = Prefs.fontScaleFor(context, R.string.pref_appearance_fontscale_linkbuttons_key)
+        val newRead = UiHelpers.resolveThemeColor(context, R.attr.rrSubTextCol)
+        val changed = prefsReady && (newShowNsfw != showNsfwCached || newPosts != postsScale ||
+            newSubs != subtitlesScale || newBody != bodyScale || newLinks != linksScale ||
+            newPrimary != primaryColor || newRead != readColor)
+        showNsfwCached = newShowNsfw
+        postsScale = newPosts
+        subtitlesScale = newSubs
+        bodyScale = newBody
+        linksScale = newLinks
+        primaryColor = newPrimary
+        readColor = newRead
+        prefsReady = true
+        return changed
+    }
+
+    private fun ensurePrefs(context: Context) {
+        if (!prefsReady) refreshPrefs(context)
+    }
+
+    // Comment-icon drawable cache (was getDrawable+wrap+tint per bind).
+    private var cachedIcon: Drawable? = null
+    private var cachedIconColor: Int = Int.MIN_VALUE
+    private var cachedIconDensity: Float = 0f
 
     interface Callbacks {
         fun onPostClick(post: RustPost)
@@ -68,24 +117,14 @@ class PostAdapter(
     override fun onBindViewHolder(holder: PostViewHolder, position: Int) {
         val post = posts[position]
         val context = holder.itemView.context
-        val showNsfw = Prefs.showNsfw(context)
+        ensurePrefs(context)
+        val showNsfw = showNsfwCached
 
-        // Font-scale settings (Settings -> Fonts), applied per category.
-        holder.title.setTextSize(
-            TypedValue.COMPLEX_UNIT_SP,
-            14f * Prefs.fontScaleFor(context, R.string.pref_appearance_fontscale_posts_key)
-        )
-        holder.subtitle.setTextSize(
-            TypedValue.COMPLEX_UNIT_SP,
-            12f * Prefs.fontScaleFor(context, R.string.pref_appearance_fontscale_post_subtitles_key)
-        )
-        holder.selftext.setTextSize(
-            TypedValue.COMPLEX_UNIT_SP,
-            13f * Prefs.fontScaleFor(context, R.string.pref_appearance_fontscale_bodytext_key)
-        )
-        val linkScale = Prefs.fontScaleFor(
-            context, R.string.pref_appearance_fontscale_linkbuttons_key
-        )
+        // Font-scale settings (Settings -> Fonts) from the snapshot.
+        holder.title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f * postsScale)
+        holder.subtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f * subtitlesScale)
+        holder.selftext.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f * bodyScale)
+        val linkScale = linksScale
         holder.voteUp.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f * linkScale)
         holder.voteDown.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f * linkScale)
         holder.scoreText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f * linkScale)
@@ -127,16 +166,7 @@ class PostAdapter(
             append(post.title)
         }
         holder.title.text = titleText
-        if (post.isRead) {
-            holder.title.setTextColor(UiHelpers.resolveThemeColor(context, R.attr.rrSubTextCol))
-        } else {
-            val typed = context.obtainStyledAttributes(
-                intArrayOf(android.R.attr.textColorPrimary)
-            )
-            val primary = typed.getColor(0, Color.WHITE)
-            typed.recycle()
-            holder.title.setTextColor(primary)
-        }
+        holder.title.setTextColor(if (post.isRead) readColor else primaryColor)
 
         // Self-text preview (plain text precomputed by the Rust core at
         // parse time; legacy JNI cache only as fallback)
@@ -192,12 +222,10 @@ class PostAdapter(
 
         // Vote state colours (up = orangered, down = periwinkle)
         holder.voteUp.setTextColor(
-            if (post.likes == "up") Color.parseColor("#FF4500")
-            else holder.scoreText.currentTextColor
+            if (post.likes == "up") COLOR_UP else holder.scoreText.currentTextColor
         )
         holder.voteDown.setTextColor(
-            if (post.likes == "down") Color.parseColor("#7193FF")
-            else holder.scoreText.currentTextColor
+            if (post.likes == "down") COLOR_DOWN else holder.scoreText.currentTextColor
         )
         holder.scoreText.text = row.optString("scoreText")
         // Compact affordance: [comment icon] 16.5k (actual total, compressed).
@@ -221,11 +249,20 @@ class PostAdapter(
 
     /** Speech-bubble icon before the comments label, tinted to its color. */
     private fun applyCommentIcon(holder: PostViewHolder, density: Float) {
-        val drawable = ContextCompat.getDrawable(
-            holder.itemView.context, R.drawable.ic_comment
-        ) ?: return
-        val wrapped = DrawableCompat.wrap(drawable)
-        DrawableCompat.setTint(wrapped, holder.commentsText.currentTextColor)
+        val color = holder.commentsText.currentTextColor
+        val wrapped = cachedIcon?.takeIf {
+            cachedIconColor == color && cachedIconDensity == density
+        } ?: run {
+            val drawable = ContextCompat.getDrawable(
+                holder.itemView.context, R.drawable.ic_comment
+            ) ?: return
+            val tinted = DrawableCompat.wrap(drawable)
+            DrawableCompat.setTint(tinted, color)
+            cachedIcon = tinted
+            cachedIconColor = color
+            cachedIconDensity = density
+            tinted
+        }
         val size = (14 * density).toInt().coerceAtLeast(1)
         wrapped.setBounds(0, 0, size, size)
         holder.commentsText.setCompoundDrawablesRelative(wrapped, null, null, null)
@@ -318,6 +355,10 @@ class PostAdapter(
     }
 
     private companion object {
+        /** Vote colours as ARGB ints (parsed once, not per bind). */
+        val COLOR_UP: Int = 0xFFFF4500.toInt()
+        val COLOR_DOWN: Int = 0xFF7193FF.toInt()
+
         val plainTextCache = object : LinkedHashMap<Int, String>(64, 0.75f, true) {
             override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, String>): Boolean =
                 size > 128

@@ -128,6 +128,7 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
         } else {
             list.adapter = postAdapter
         }
+        list.setHasFixedSize(true)
 
         list.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
@@ -143,9 +144,12 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
 
     override fun onResume() {
         super.onResume()
+        // Refresh adapter prefs/theme snapshots (font scales, colours).
+        val prefsChanged = postAdapter.refreshPrefs(this) ||
+            (commentAdapter?.refreshPrefs(this) == true)
         // Re-apply font scales changed in Settings while this screen was away.
         val newFontScales = Prefs.allFontScales(this)
-        if (newFontScales != fontScaleSnapshot) {
+        if (newFontScales != fontScaleSnapshot || prefsChanged) {
             fontScaleSnapshot = newFontScales
             postAdapter.notifyDataSetChanged()
             commentAdapter?.notifyDataSetChanged()

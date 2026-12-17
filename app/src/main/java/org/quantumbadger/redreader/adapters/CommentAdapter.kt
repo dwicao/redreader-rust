@@ -1,5 +1,6 @@
 package org.quantumbadger.redreader.adapters
 
+import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Canvas
 import org.json.JSONObject
@@ -40,6 +41,97 @@ class CommentAdapter(private val callbacks: Callbacks) :
         private const val TYPE_HEADER = 0
         private const val TYPE_COMMENT = 1
         private const val TYPE_MORE = 2
+
+        /** Vote / new-message colours as ARGB ints (parsed once, not per bind). */
+        val COLOR_UP: Int = 0xFFFF4500.toInt()
+        val COLOR_DOWN: Int = 0xFF7193FF.toInt()
+        val COLOR_NEW_DAY: Int = 0xFF2E7D32.toInt()
+        val COLOR_NEW_NIGHT: Int = 0xFF99DD99.toInt()
+
+        /**
+         * Identity diff between two visible-row lists.
+         * Returns intArrayOf(prefix, removedMiddle, insertedMiddle):
+         * rows before `prefix` and after the middle keep their positions.
+         */
+        fun diffRange(old: List<Any>, new: List<Any>): IntArray {
+            var prefix = 0
+            val minSize = minOf(old.size, new.size)
+            while (prefix < minSize && old[prefix] === new[prefix]) prefix++
+            var suffix = 0
+            while (suffix < old.size - prefix && suffix < new.size - prefix &&
+                old[old.size - 1 - suffix] === new[new.size - 1 - suffix]
+            ) suffix++
+            return intArrayOf(prefix, old.size - prefix - suffix, new.size - prefix - suffix)
+        }
+    }
+
+    // --- Prefs/theme snapshot (perf phase 2) --------------------------------
+    private var prefsReady = false
+    private var headerTitleScale = 1f
+    private var headerSubScale = 1f
+    private var bodyScale = 1f
+    private var linksScale = 1f
+    private var commentHeaderScale = 1f
+    private var primaryColor = Color.WHITE
+    private var secondaryColor = Color.GRAY
+    private var accentColor = Color.BLUE
+    private var newMsgColor = COLOR_NEW_DAY
+
+    /** Re-read prefs/theme; returns true when a value actually changed. */
+    fun refreshPrefs(context: Context): Boolean {
+        val typed = context.obtainStyledAttributes(intArrayOf(android.R.attr.textColorPrimary))
+        val newPrimary = typed.getColor(0, Color.WHITE)
+        typed.recycle()
+        val night = (context.resources.configuration.uiMode and
+            Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        val newHeaderTitle = Prefs.fontScaleFor(context, R.string.pref_appearance_fontscale_post_header_titles_key)
+        val newHeaderSub = Prefs.fontScaleFor(context, R.string.pref_appearance_fontscale_post_header_subtitles_key)
+        val newBody = Prefs.fontScaleFor(context, R.string.pref_appearance_fontscale_bodytext_key)
+        val newLinks = Prefs.fontScaleFor(context, R.string.pref_appearance_fontscale_linkbuttons_key)
+        val newCommentHeader = Prefs.fontScaleFor(context, R.string.pref_appearance_fontscale_comment_headers_key)
+        val newSecondary = UiHelpers.resolveThemeColor(context, android.R.attr.textColorSecondary)
+        val newAccent = UiHelpers.resolveThemeColor(context, androidx.appcompat.R.attr.colorAccent)
+        val newNewMsg = if (night) COLOR_NEW_NIGHT else COLOR_NEW_DAY
+        val changed = prefsReady && (newHeaderTitle != headerTitleScale || newHeaderSub != headerSubScale ||
+            newBody != bodyScale || newLinks != linksScale || newCommentHeader != commentHeaderScale ||
+            newPrimary != primaryColor || newSecondary != secondaryColor ||
+            newAccent != accentColor || newNewMsg != newMsgColor)
+        headerTitleScale = newHeaderTitle
+        headerSubScale = newHeaderSub
+        bodyScale = newBody
+        linksScale = newLinks
+        commentHeaderScale = newCommentHeader
+        primaryColor = newPrimary
+        secondaryColor = newSecondary
+        accentColor = newAccent
+        newMsgColor = newNewMsg
+        prefsReady = true
+        return changed
+    }
+
+    private fun ensurePrefs(context: Context) {
+        if (!prefsReady) refreshPrefs(context)
+    }
+
+    /** Targeted range notifications from an identity diff (replaces
+     *  blanket notifyDataSetChanged, which forced a full rebind/flicker). */
+    private fun notifyRowsChanged(
+        oldVisible: List<Any>,
+        hadHeader: Boolean,
+        headerChanged: Boolean,
+        changedDataIndex: Int = -1
+    ) {
+        val hasHeader = headerPost != null
+        if (hasHeader != hadHeader) {
+            notifyDataSetChanged()
+            return
+        }
+        val offset = if (hasHeader) 1 else 0
+        if (headerChanged && hasHeader) notifyItemChanged(0)
+        val (prefix, removed, inserted) = diffRange(oldVisible, visibleRows)
+        if (removed > 0) notifyItemRangeRemoved(offset + prefix, removed)
+        if (inserted > 0) notifyItemRangeInserted(offset + prefix, inserted)
+        if (changedDataIndex >= 0) notifyItemChanged(offset + changedDataIndex)
     }
 
     var headerPost: RustPost? = null
@@ -55,17 +147,22 @@ class CommentAdapter(private val callbacks: Callbacks) :
     }
 
     fun setRows(rows: List<Any>, header: RustPost?) {
+        val oldVisible = visibleRows
+        val hadHeader = headerPost != null
+        val headerChanged = hadHeader && header !== headerPost
         headerPost = header
         postAuthor = header?.author ?: ""
         allRows = rows.toMutableList()
         rebuild()
-        notifyDataSetChanged()
+        notifyRowsChanged(oldVisible, hadHeader, headerChanged)
     }
 
     fun prependRows(rows: List<Any>) {
+        val oldVisible = visibleRows
+        val hadHeader = headerPost != null
         allRows.addAll(0, rows)
         rebuild()
-        notifyDataSetChanged()
+        notifyRowsChanged(oldVisible, hadHeader, false)
     }
 
     /** Recomputes visible rows, hiding descendants of collapsed comments. */
@@ -90,9 +187,12 @@ class CommentAdapter(private val callbacks: Callbacks) :
     }
 
     fun toggleCollapse(comment: RustComment) {
+        val oldVisible = visibleRows
+        val hadHeader = headerPost != null
         comment.collapsed = !comment.collapsed
         rebuild()
-        notifyDataSetChanged()
+        val changedIndex = visibleRows.indexOfFirst { it === comment }
+        notifyRowsChanged(oldVisible, hadHeader, false, changedIndex)
     }
 
     fun rowAt(position: Int): Any? {
@@ -169,22 +269,12 @@ class CommentAdapter(private val callbacks: Callbacks) :
 
     private fun bindHeader(holder: HeaderHolder, post: RustPost) {
         val context = holder.itemView.context
-        // Font-scale settings (Settings -> Fonts), applied per category.
-        holder.title.setTextSize(
-            TypedValue.COMPLEX_UNIT_SP,
-            18f * Prefs.fontScaleFor(context, R.string.pref_appearance_fontscale_post_header_titles_key)
-        )
-        holder.meta.setTextSize(
-            TypedValue.COMPLEX_UNIT_SP,
-            12f * Prefs.fontScaleFor(context, R.string.pref_appearance_fontscale_post_header_subtitles_key)
-        )
-        holder.selftext.setTextSize(
-            TypedValue.COMPLEX_UNIT_SP,
-            14f * Prefs.fontScaleFor(context, R.string.pref_appearance_fontscale_bodytext_key)
-        )
-        val linkScale = Prefs.fontScaleFor(
-            context, R.string.pref_appearance_fontscale_linkbuttons_key
-        )
+        ensurePrefs(context)
+        // Font-scale settings (Settings -> Fonts) from the snapshot.
+        holder.title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f * headerTitleScale)
+        holder.meta.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f * headerSubScale)
+        holder.selftext.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f * bodyScale)
+        val linkScale = linksScale
         holder.linkButton.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f * linkScale)
         holder.imageButton.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f * linkScale)
         holder.voteUp.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f * linkScale)
@@ -226,10 +316,10 @@ class CommentAdapter(private val callbacks: Callbacks) :
         holder.imageButton.setOnClickListener { callbacks.onHeaderImage(post) }
 
         holder.voteUp.setTextColor(
-            if (post.likes == "up") Color.parseColor("#FF4500") else holder.score.currentTextColor
+            if (post.likes == "up") COLOR_UP else holder.score.currentTextColor
         )
         holder.voteDown.setTextColor(
-            if (post.likes == "down") Color.parseColor("#7193FF") else holder.score.currentTextColor
+            if (post.likes == "down") COLOR_DOWN else holder.score.currentTextColor
         )
         holder.score.text = UiHelpers.scoreText(post.score)
         holder.voteUp.setOnClickListener { callbacks.onHeaderVote(post, if (post.likes == "up") 0 else 1) }
@@ -242,14 +332,9 @@ class CommentAdapter(private val callbacks: Callbacks) :
 
     private fun bindComment(holder: CommentHolder, comment: RustComment) {
         val context = holder.itemView.context
-        holder.header.setTextSize(
-            TypedValue.COMPLEX_UNIT_SP,
-            12f * Prefs.fontScaleFor(context, R.string.pref_appearance_fontscale_comment_headers_key)
-        )
-        holder.body.setTextSize(
-            TypedValue.COMPLEX_UNIT_SP,
-            14f * Prefs.fontScaleFor(context, R.string.pref_appearance_fontscale_bodytext_key)
-        )
+        ensurePrefs(context)
+        holder.header.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f * commentHeaderScale)
+        holder.body.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f * bodyScale)
         applyIndent(holder.indent, comment.depth, context)
 
         val headerText = RustCore.callString(
@@ -268,14 +353,8 @@ class CommentAdapter(private val callbacks: Callbacks) :
             "text"
         )
         holder.header.text = headerText
-        val night = (context.resources.configuration.uiMode and
-            Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
         holder.header.setTextColor(
-            if (comment.newMsg) {
-                Color.parseColor(if (night) "#99DD99" else "#2E7D32")
-            } else {
-                holder.header.currentTextColor
-            }
+            if (comment.newMsg) newMsgColor else holder.header.currentTextColor
         )
 
         if (comment.collapsed) {
@@ -284,20 +363,13 @@ class CommentAdapter(private val callbacks: Callbacks) :
                 comment.body.isEmpty() -> "[deleted]"
                 else -> "[collapsed]"
             }
-            holder.body.setTextColor(
-                UiHelpers.resolveThemeColor(context, android.R.attr.textColorSecondary)
-            )
+            holder.body.setTextColor(secondaryColor)
         } else if (comment.collapsedReason == "BLOCKED_AUTHOR") {
             holder.body.text = "[comment from blocked author]"
-            holder.body.setTextColor(
-                UiHelpers.resolveThemeColor(context, android.R.attr.textColorSecondary)
-            )
+            holder.body.setTextColor(secondaryColor)
         } else {
             UiHelpers.setBodyText(context, holder.body, comment.body)
-            val typed = context.obtainStyledAttributes(intArrayOf(android.R.attr.textColorPrimary))
-            val primary = typed.getColor(0, Color.WHITE)
-            typed.recycle()
-            holder.body.setTextColor(primary)
+            holder.body.setTextColor(primaryColor)
         }
 
         holder.header.setOnClickListener { toggleCollapse(comment) }
@@ -313,19 +385,13 @@ class CommentAdapter(private val callbacks: Callbacks) :
 
     private fun bindMore(holder: MoreHolder, more: RustMore, position: Int) {
         val context = holder.itemView.context
-        holder.header.setTextSize(
-            TypedValue.COMPLEX_UNIT_SP,
-            12f * Prefs.fontScaleFor(context, R.string.pref_appearance_fontscale_comment_headers_key)
-        )
-        holder.body.setTextSize(
-            TypedValue.COMPLEX_UNIT_SP,
-            14f * Prefs.fontScaleFor(context, R.string.pref_appearance_fontscale_bodytext_key)
-        )
+        ensurePrefs(context)
+        holder.header.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f * commentHeaderScale)
+        holder.body.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f * bodyScale)
         applyIndent(holder.indent, more.depth, context)
         holder.header.text = "Load more comments"
-        // Theme accent: readable on both light and dark backgrounds
-        // (the previous hardcoded light blue vanished on white).
-        val accent = UiHelpers.resolveThemeColor(context, androidx.appcompat.R.attr.colorAccent)
+        // Theme accent (snapshot): readable on both light and dark backgrounds.
+        val accent = accentColor
         holder.header.setTextColor(accent)
         holder.body.text = "(${more.count} more)"
         holder.body.setTextColor(accent)

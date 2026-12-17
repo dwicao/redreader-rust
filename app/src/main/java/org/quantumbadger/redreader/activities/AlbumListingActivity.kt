@@ -43,6 +43,7 @@ class AlbumListingActivity : BaseActivity() {
         progress = findViewById(R.id.progress)
         list.layoutManager = GridLayoutManager(this, 2)
         list.adapter = AlbumAdapter(emptyList(), "") { }
+        list.setHasFixedSize(true)
         load()
     }
 

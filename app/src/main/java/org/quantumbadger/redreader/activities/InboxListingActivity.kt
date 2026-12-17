@@ -52,6 +52,7 @@ class InboxListingActivity : BaseActivity() {
         )
         list.layoutManager = LinearLayoutManager(this)
         list.adapter = adapter
+        list.setHasFixedSize(true)
         swipe.setOnRefreshListener { load(fresh = true) }
         load(fresh = false)
     }

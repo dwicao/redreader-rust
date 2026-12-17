@@ -50,6 +50,7 @@ class SubredditSearchActivity : BaseActivity() {
         )
         list.layoutManager = LinearLayoutManager(this)
         list.adapter = adapter
+        list.setHasFixedSize(true)
 
         queryBox.setOnEditorActionListener { _, actionId, event ->
             val submitted = actionId == EditorInfo.IME_ACTION_SEARCH ||

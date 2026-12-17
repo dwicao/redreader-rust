@@ -1,9 +1,9 @@
 {
-  "version": "1.63-rust21",
-  "versionCode": 189,
-  "tag": "v1.63-rust21",
-  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.63-rust21/RedReaderRust-v1.63-rust21.apk",
+  "version": "1.63-rust22",
+  "versionCode": 190,
+  "tag": "v1.63-rust22",
+  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.63-rust22/RedReaderRust-v1.63-rust22.apk",
   "sha256": "",
   "size": 0,
-  "releaseNotes": "Performance audit phase 1 (JNI reduction): post rows now use a single bundled Rust call (media.post_row: thumbnail choice + height + subtitle + score/comments) instead of 4-6 JSON JNI round-trips per bind; plain selftext is precomputed in Rust at parse time (selftextPlain); hot scalar helpers (bitmap sample size, cache file name, contrast colour) moved to typed JNI without JSON. Compare the jni counters in Download/redreader-rust/perf.log against rust20."
+  "releaseNotes": "Performance audit phase 2 (bind hygiene): PostAdapter and CommentAdapter snapshot font scales, NSFW flag and theme colours once per resume instead of reading SharedPreferences/resolving theme attributes on every bind; vote/new-message colours are precomputed ARGB ints (no parseColor per row); the comment-count icon drawable is cached; comment list updates use identity-diff range notifications instead of notifyDataSetChanged (no full rebind flicker on load-more/collapse); RecyclerViews opt into setHasFixedSize."
 }

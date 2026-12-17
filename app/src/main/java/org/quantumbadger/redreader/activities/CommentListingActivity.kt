@@ -73,6 +73,7 @@ open class CommentListingActivity : BaseActivity(), CommentAdapter.Callbacks {
 
         list.layoutManager = LinearLayoutManager(this)
         list.adapter = adapter
+        list.setHasFixedSize(true)
         UiHelpers.attachToolbarHideOnScroll(toolbar, list)
 
         val fab: FloatingActionButton = findViewById(R.id.main_comment_fab)
@@ -87,6 +88,14 @@ open class CommentListingActivity : BaseActivity(), CommentAdapter.Callbacks {
         }
         swipe.setOnRefreshListener { load(fresh = true) }
         load(fresh = false)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Refresh the adapter's prefs/theme snapshot after Settings trips.
+        if (adapter.refreshPrefs(this)) {
+            adapter.notifyDataSetChanged()
+        }
     }
 
     /** FAB tap/long-press: jump between depth-0 (main) comments. */
