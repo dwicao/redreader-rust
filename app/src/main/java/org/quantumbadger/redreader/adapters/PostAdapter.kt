@@ -147,7 +147,7 @@ class PostAdapter(
             // card height (and staggered span assignment) cannot change
             // when the bitmap arrives asynchronously.
             applyThumbHeight(holder, source)
-            ImageLoader.load(context, imageUrl, holder.thumb)
+            ImageLoader.load(context, imageUrl, holder.thumb, maxDimension = targetWidthPx)
             holder.thumb.setOnClickListener { callbacks.onImageClick(post) }
             // Play badge for video/GIF posts (GIFs arrive as mp4 variants).
             val showPlayBadge = post.isVideo || post.mediaVideoUrl.isNotEmpty() ||

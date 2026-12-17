@@ -1,9 +1,9 @@
 {
-  "version": "1.63-rust11",
-  "versionCode": 179,
-  "tag": "v1.63-rust11",
-  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.63-rust11/RedReaderRust-v1.63-rust11.apk",
+  "version": "1.63-rust12",
+  "versionCode": 180,
+  "tag": "v1.63-rust12",
+  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.63-rust12/RedReaderRust-v1.63-rust12.apk",
   "sha256": "",
   "size": 0,
-  "releaseNotes": "Comments label is now [icon] 16.5k with the real total. Tighter comment rows. Inline preview.redd.it images in comments display (nested image-link markdown fixed in the Rust parser). New Multi-image post filter, prev/next buttons in the gallery viewer, and much more aggressive infinite-scroll prefetch."
+  "releaseNotes": "Comment-embedded videos (reddit.com/link/.../video/.../player) play in-app. Bare preview.redd.it image links render inline, with failures logged to Download/redreader-rust/. Fixes Multi-filter scroll lag: debounced grid relayout, bounded chain-fetching, right-sized thumbnail decode, and viewer WebView cleanup."
 }

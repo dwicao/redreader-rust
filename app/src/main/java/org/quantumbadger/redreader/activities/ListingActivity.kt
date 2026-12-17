@@ -51,6 +51,24 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
     protected var loading: Boolean = false
     protected var columns: Int = 1
     private var fontScaleSnapshot: List<Float> = emptyList()
+    private var chainFetchCount: Int = 0
+    private val spanInvalidateHandler =
+        android.os.Handler(android.os.Looper.getMainLooper())
+    private val spanInvalidateRunnable = Runnable {
+        (list.layoutManager as? StaggeredGridLayoutManager)?.invalidateSpanAssignments()
+        list.requestLayout()
+    }
+
+    /** Debounced span reassignment: one deterministic relayout per burst. */
+    private fun scheduleSpanInvalidation() {
+        spanInvalidateHandler.removeCallbacks(spanInvalidateRunnable)
+        spanInvalidateHandler.postDelayed(spanInvalidateRunnable, 250)
+    }
+
+    override fun onDestroy() {
+        spanInvalidateHandler.removeCallbacks(spanInvalidateRunnable)
+        super.onDestroy()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -112,6 +130,7 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
 
         list.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
+                if (dy != 0) chainFetchCount = 0
                 maybeLoadNextPage(recyclerView)
             }
         })
@@ -164,6 +183,7 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
     // --- loading -------------------------------------------------------------
 
     protected fun loadInitial(fresh: Boolean) {
+        chainFetchCount = 0
         afterCursor = null
         posts.clear()
         commentRows.clear()
@@ -186,8 +206,11 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
      * so a fast fling never outruns the request. Also re-checked after
      * every append (chain-fill for short/filtered pages).
      */
-    private fun maybeLoadNextPage(recyclerView: RecyclerView) {
+    private fun maybeLoadNextPage(recyclerView: RecyclerView, fromChain: Boolean = false) {
         if (loading || afterCursor == null) return
+        // Bound automated chain-fetches (heavily filtered lists would
+        // otherwise fetch page after page while the user stands still).
+        if (fromChain && chainFetchCount >= 5) return
         // Read the current manager (may have been swapped by the
         // post-layout preference in onResume).
         val manager = recyclerView.layoutManager ?: return
@@ -212,6 +235,7 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
             else -> return
         }
         if (UiHelpers.shouldLoadNextPage(total, lastVisible, visibleCount)) {
+            if (fromChain) chainFetchCount++
             loadNextPage()
         }
     }
@@ -268,20 +292,18 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
                     if (pagePosts.isNotEmpty()) {
                         postAdapter.notifyItemRangeInserted(oldSize, pagePosts.size)
                     }
-                    // Deterministic span reassignment: with pre-sized
-                    // thumbs, heights are stable, so recomputing spans
-                    // yields the same columns (posts never swap sides)
-                    // while discarding stale span ends (blank holes).
-                    (list.layoutManager as? StaggeredGridLayoutManager)?.let { staggered ->
-                        staggered.invalidateSpanAssignments()
-                        list.requestLayout()
-                    }
+                    // Deterministic span reassignment (debounced): with
+                    // pre-sized thumbs, heights are stable, so recomputing
+                    // spans yields the same columns (posts never swap sides)
+                    // while discarding stale span ends (blank holes) —
+                    // once per burst, not once per page.
+                    scheduleSpanInvalidation()
                     emptyText.visibility = if (posts.isEmpty()) View.VISIBLE else View.GONE
                     emptyText.text = "No posts found"
                 }
                 // Chain-fill: if the viewport is still within the prefetch
                 // threshold (short/filtered page), fetch the next page now.
-                list.post { maybeLoadNextPage(list) }
+                list.post { maybeLoadNextPage(list, fromChain = true) }
             },
             onError = { e ->
                 emptyText.visibility = if (posts.isEmpty() && commentRows.isEmpty()) View.VISIBLE else View.GONE

@@ -193,12 +193,12 @@ fn classify(seg: &[String], parsed: &ParsedUrl, unwrapped: &str) -> Option<Value
     if seg.is_empty() {
         return Some(json!({"type": "subreddit_listing", "subreddit": null, "feed": "frontpage"}));
     }
-    // reddit.com/link/<postId>/video/<slug>/player (comment-embedded video)
+    // reddit.com/link/<postId>/video/<videoId>/player (comment-embedded video)
     if seg.len() == 5 && seg[0] == "link" && seg[2] == "video" && seg[4] == "player" {
-        if looks_like_reddit_id(&seg[1]) {
+        if looks_like_reddit_id(&seg[1]) && looks_like_reddit_id(&seg[3]) {
             return Some(json!({
-                "type": "post_comments", "subreddit": null,
-                "postId": seg[1], "commentId": null, "sort": null
+                "type": "video_player",
+                "postId": seg[1], "videoId": seg[3]
             }));
         }
         return None;
@@ -579,6 +579,11 @@ mod tests {
 
         let v = parse_url("https://redd.it/abc123");
         assert_eq!(v["type"], "post_id");
+
+        let v = parse_url("https://www.reddit.com/link/abc123/video/xyz789/player");
+        assert_eq!(v["type"], "video_player");
+        assert_eq!(v["postId"], "abc123");
+        assert_eq!(v["videoId"], "xyz789");
 
         let v = parse_url("https://www.reddit.com/search/?q=hello+world");
         assert_eq!(v["type"], "search");

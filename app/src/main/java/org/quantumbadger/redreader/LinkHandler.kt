@@ -5,6 +5,7 @@ import android.content.Intent
 import org.json.JSONObject
 import org.quantumbadger.redreader.activities.AlbumListingActivity
 import org.quantumbadger.redreader.activities.CommentListingActivity
+import org.quantumbadger.redreader.activities.ImageViewActivity
 import org.quantumbadger.redreader.activities.OAuthLoginActivity
 import org.quantumbadger.redreader.activities.PMSendActivity
 import org.quantumbadger.redreader.activities.PostListingActivity
@@ -50,6 +51,11 @@ object LinkHandler {
                 )
             )
             "post_id" -> openPostById(context, optString("postId") ?: return)
+            "video_player" -> openVideoPlayer(
+                context,
+                optString("postId") ?: return,
+                optString("videoId") ?: ""
+            )
             "gallery" -> context.startActivity(
                 AlbumListingActivity.intent(context, galleryId = optString("galleryId") ?: return)
             )
@@ -104,6 +110,47 @@ object LinkHandler {
             else -> UiHelpers.openExternal(context, url)
         }
     }
+
+    /**
+     * Comment-embedded video (`/link/<postId>/video/<videoId>/player`):
+     * fetch the post for its authoritative DASH manifest and play it in
+     * the viewer; fall back to deriving the manifest URL from the slug.
+     */
+    private fun openVideoPlayer(context: Context, postId: String, videoId: String) {
+        Thread {
+            val main = android.os.Handler(android.os.Looper.getMainLooper())
+            try {
+                val post = RedditApi.fetchPostById(context, postId)
+                main.post {
+                    val dash = post?.mediaDashUrl?.takeIf { it.isNotEmpty() }
+                        ?: derivedDashUrl(videoId)
+                    if (post != null && dash.isNotEmpty()) {
+                        context.startActivity(
+                            ImageViewActivity.intent(context, post.findUrl, post.title, dash)
+                        )
+                    } else {
+                        UiHelpers.toast(context, "Video not available")
+                    }
+                }
+            } catch (e: Exception) {
+                CrashLog.log("LinkHandler", "video_player fetch failed postId=$postId videoId=$videoId", e)
+                main.post {
+                    val activity = context as? android.app.Activity
+                    if (activity != null && !activity.isFinishing) {
+                        UiHelpers.showError(
+                            activity, "Video failed to load",
+                            "postId=$postId videoId=$videoId\n\n${e.stackTraceToString().take(2500)}"
+                        )
+                    } else {
+                        UiHelpers.toast(context, e.message ?: "Failed to load video")
+                    }
+                }
+            }
+        }.start()
+    }
+
+    private fun derivedDashUrl(videoId: String): String =
+        if (videoId.isNotEmpty()) "https://v.redd.it/$videoId/DASHPlaylist.mpd" else ""
 
     private fun openPostById(context: Context, postId: String) {
         Thread {

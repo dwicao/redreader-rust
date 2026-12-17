@@ -171,7 +171,12 @@ fn inline_to_html(text: &str) -> String {
         if c == '[' {
             if let Some((label, url, next)) = parse_link_like(&chars, i) {
                 let href = resolve_url(&url);
-                if is_safe_url(&url) || href.starts_with("https://") {
+                if is_direct_image_url(&href)
+                    && (label.is_empty() || label.trim() == url.trim())
+                {
+                    // Unlabeled/self-labeled direct image link: render inline.
+                    html.push_str(&img_link_html(&href));
+                } else if is_safe_url(&url) || href.starts_with("https://") {
                     html.push_str(&format!(
                         "<a href=\"{}\">{}</a>",
                         html_escape(&href),
@@ -280,11 +285,15 @@ fn inline_to_html(text: &str) -> String {
             }
             let url: String = chars[i..j].iter().collect();
             let url = url.trim_end_matches(|c| matches!(c, '.' | ',' | ';' | ':' | '!' | '?'));
-            html.push_str(&format!(
-                "<a href=\"{}\">{}</a>",
-                html_escape(url),
-                html_escape(url)
-            ));
+            if is_direct_image_url(url) {
+                html.push_str(&img_link_html(url));
+            } else {
+                html.push_str(&format!(
+                    "<a href=\"{}\">{}</a>",
+                    html_escape(url),
+                    html_escape(url)
+                ));
+            }
             i += url.chars().count();
             continue;
         }
@@ -298,6 +307,29 @@ fn inline_to_html(text: &str) -> String {
         i += 1;
     }
     html
+}
+
+/// Direct-image URL (Reddit preview hosts, or an image path/extension).
+fn is_direct_image_url(url: &str) -> bool {
+    let clean = url
+        .split(|c| c == '?' || c == '#')
+        .next()
+        .unwrap_or(url)
+        .to_ascii_lowercase();
+    if clean.contains("://preview.redd.it/") || clean.contains("://i.redd.it/") {
+        return true;
+    }
+    [".jpg", ".jpeg", ".png", ".webp", ".gif"]
+        .iter()
+        .any(|ext| clean.ends_with(ext))
+}
+
+fn img_link_html(url: &str) -> String {
+    format!(
+        "<a href=\"{}\"><img src=\"{}\" alt=\"\"/></a>",
+        html_escape(url),
+        html_escape(url)
+    )
 }
 
 fn find_char(chars: &[char], from: usize, needle: char) -> Option<usize> {
@@ -513,6 +545,30 @@ mod tests {
             "got: {}",
             html
         );
+    }
+
+    #[test]
+    fn md_bare_preview_image_url_inline() {
+        let html = markdown_to_html(
+            "look https://preview.redd.it/ei661dh0oz7i1.jpeg?width=736&format=pjpg&auto=webp&s=abc123 done",
+        );
+        assert!(
+            html.contains("<img src=\"https://preview.redd.it/ei661dh0oz7i1.jpeg?width=736"),
+            "got: {}",
+            html
+        );
+        assert!(
+            html.contains("<a href=\"https://preview.redd.it/ei661dh0oz7i1.jpeg?width=736"),
+            "got: {}",
+            html
+        );
+    }
+
+    #[test]
+    fn md_labeled_image_link_stays_text() {
+        let html = markdown_to_html("[photo](https://i.redd.it/x.jpg)");
+        assert!(html.contains(">photo</a>"), "got: {}", html);
+        assert!(!html.contains("<img"), "got: {}", html);
     }
 
     #[test]

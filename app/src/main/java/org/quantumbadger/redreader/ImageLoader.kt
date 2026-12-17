@@ -29,7 +29,7 @@ object ImageLoader {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount / 1024
     }
 
-    fun load(context: Context, url: String, view: ImageView) {
+    fun load(context: Context, url: String, view: ImageView, maxDimension: Int = 2048) {
         if (url.isEmpty()) {
             view.setImageBitmap(null)
             return
@@ -40,9 +40,9 @@ object ImageLoader {
             return
         }
         executor.execute {
-            // Thumbnails render full-width at natural aspect; decode up to
-            // 2048px so full-screen-width rows stay sharp.
-            val bitmap = loadBitmap(context, url, 2048) ?: return@execute
+            // Decode near the displayed size: full-width rows pass their
+            // pixel width, grid columns stay cheap (less churn/pressure).
+            val bitmap = loadBitmap(context, url, maxDimension.coerceAtLeast(1)) ?: return@execute
             memoryCache.put(url, bitmap)
             mainHandler.post {
                 if (view.tag == url) view.setImageBitmap(bitmap)
@@ -83,6 +83,12 @@ object ImageLoader {
         return bytes
     }
 
+    /** Drop memory+disk entries (e.g. after a decode failure on poisoned bytes). */
+    fun evict(context: Context, url: String) {
+        memoryCache.remove(url)
+        runCatching { diskFile(context, url).delete() }
+    }
+
     fun pruneOld(context: Context, maxAgeMs: Long) {
         val dir = File(context.cacheDir, "images")
         val now = System.currentTimeMillis()
@@ -97,6 +103,7 @@ object ImageLoader {
             conn.connectTimeout = 30000
             conn.readTimeout = 60000
             conn.setRequestProperty("User-Agent", AccountManager.userAgent)
+            conn.setRequestProperty("Accept", "image/webp,image/avif,image/*;q=0.8")
             if (conn.responseCode !in 200..299) return null
             conn.inputStream.use { it.readBytes() }
         } catch (e: Exception) {

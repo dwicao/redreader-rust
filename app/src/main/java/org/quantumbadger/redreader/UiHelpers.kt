@@ -34,7 +34,9 @@ import androidx.appcompat.widget.Toolbar
 import androidx.core.content.FileProvider
 import androidx.core.graphics.drawable.DrawableCompat
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -44,6 +46,9 @@ import java.nio.ByteBuffer
 
 /** Small UI utilities shared by the activities (shell-side helpers). */
 object UiHelpers {
+
+    /** Shared scope for inline-image loads (one per image was wasteful). */
+    private val inlineImageScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     fun toast(context: Context, message: String) {
         Toast.makeText(context, message, Toast.LENGTH_LONG).show()
@@ -332,12 +337,22 @@ object UiHelpers {
             val wrapped = InlineImageDrawable()
             wrapped.setBounds(0, 0, targetWidth, lineHeight)
             if (!source.isNullOrEmpty()) {
-                kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+                UiHelpers.inlineImageScope.launch {
                     try {
                         val bytes = ImageLoader.downloadBytes(appContext, source)
-                            ?: return@launch
+                        if (bytes == null) {
+                            CrashLog.log("InlineImage", "download failed url=$source")
+                            return@launch
+                        }
                         val decoded = decodeInline(source, bytes, targetWidth)
-                            ?: return@launch
+                        if (decoded == null) {
+                            CrashLog.log(
+                                "InlineImage",
+                                "decode failed url=$source bytes=${bytes.size}"
+                            )
+                            ImageLoader.evict(appContext, source)
+                            return@launch
+                        }
                         withContext(Dispatchers.Main) {
                             val current = textView.text as? Spanned ?: return@withContext
                             val spans = current.getSpans(
@@ -353,10 +368,12 @@ object UiHelpers {
                                 }
                                 wrapped.setInner(decoded)
                                 textView.text = textView.text
+                                textView.invalidate()
+                                textView.requestLayout()
                             }
                         }
                     } catch (e: Exception) {
-                        android.util.Log.w("UiHelpers", "Inline image failed: $source", e)
+                        CrashLog.log("InlineImage", "load failed url=$source", e)
                     }
                 }
             }

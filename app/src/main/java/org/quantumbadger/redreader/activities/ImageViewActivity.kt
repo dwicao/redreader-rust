@@ -486,8 +486,11 @@ class ImageViewActivity : BaseActivity() {
     }
 
     override fun onDestroy() {
+        playerView.player = null
         exoPlayer?.release()
         exoPlayer = null
+        webView.stopLoading()
+        webView.destroy()
         super.onDestroy()
     }
 
