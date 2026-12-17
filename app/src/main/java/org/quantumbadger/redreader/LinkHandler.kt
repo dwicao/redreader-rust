@@ -25,7 +25,7 @@ object LinkHandler {
         fun sn(key: String): String? = s(key).takeIf { it.isNotEmpty() }
 
         when (route.optString("route")) {
-            "external" -> UiHelpers.openExternal(context, url)
+            "external" -> openExternalHonoringPrefs(context, url)
             "frontpage" -> context.startActivity(
                 PostListingActivity.frontpageIntent(context, PostSortLite.default(context))
             )
@@ -78,8 +78,38 @@ object LinkHandler {
                 )
             )
             "none" -> Unit
-            else -> UiHelpers.openExternal(context, url)
+            else -> openExternalHonoringPrefs(context, url)
         }
+    }
+
+    /**
+     * External-link routing honoring Settings (Behaviour): Custom Tabs
+     * when enabled, else the in-app WebView when enabled, else the
+     * system browser. Both default off (absent keys keep today's routing).
+     */
+    private fun openExternalHonoringPrefs(context: Context, url: String) {
+        if (Prefs.useCustomTabs(context)) {
+            try {
+                val intent = androidx.browser.customtabs.CustomTabsIntent.Builder()
+                    .build().intent.apply { data = android.net.Uri.parse(url) }
+                if (context !is android.app.Activity) {
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(intent)
+                return
+            } catch (e: Exception) {
+                CrashLog.log("LinkHandler", "custom tab failed url=$url", e)
+            }
+        }
+        if (Prefs.useInternalBrowser(context)) {
+            val intent = WebViewActivity.intent(context, url)
+            if (context !is android.app.Activity) {
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+            return
+        }
+        UiHelpers.openExternal(context, url)
     }
 
     /**

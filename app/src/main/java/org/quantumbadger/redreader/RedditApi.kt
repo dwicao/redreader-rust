@@ -101,7 +101,7 @@ object RedditApi {
     fun getJsonText(context: Context, path: String, fresh: Boolean = false): String {
         val url = API_BASE + path
         if (!fresh) {
-            DiskCache.get(context, url, LISTING_CACHE_MS)?.let { return it }
+            DiskCache.get(context, url, Prefs.cacheMaxAgeListingMs(context))?.let { return it }
         }
         val body = request(context, "GET", url)
         DiskCache.put(context, url, body)
@@ -254,7 +254,20 @@ object RedditApi {
             val item = kept.optJSONObject(i) ?: continue
             if (item.optString("kind") == "post") posts.add(RustPost.fromJson(item))
         }
-        return posts
+        // User keyword/domain filters + blocked subreddits (Settings).
+        val keywords = Prefs.keywordFilterTerms(context)
+        val domains = Prefs.domainFilterTerms(context)
+        val blockedSubs = Prefs.blockedSubreddits()
+        if (keywords.isEmpty() && domains.isEmpty() && blockedSubs.isEmpty()) return posts
+        return posts.filter { post ->
+            if (post.subreddit in blockedSubs) return@filter false
+            if (domains.any { d -> post.domain.equals(d, ignoreCase = true) }) return@filter false
+            if (keywords.isNotEmpty()) {
+                val haystack = (post.title + "\n" + post.selftext).lowercase()
+                if (keywords.any { it in haystack }) return@filter false
+            }
+            true
+        }
     }
 
     /** One page of a combined feed: fetch each subreddit's page (its own
@@ -555,5 +568,60 @@ object RedditApi {
         postBuilt(context, RustCore.call("api.mark_all_read"))
     }
 
-    private const val LISTING_CACHE_MS = 60L * 60L * 1000L
+    fun report(context: Context, fullname: String, reason: String) {
+        postBuilt(
+            context,
+            RustCore.call(
+                "api.report",
+                JSONObject().put("fullname", fullname).put("reason", reason)
+            )
+        )
+    }
+
+    /** Block/unblock by t2 fullname (resolve via [resolveUserFullname]). */
+    fun blockUserByFullname(context: Context, userFullname: String, blocked: Boolean) {
+        postBuilt(
+            context,
+            RustCore.call(
+                "api.block_user",
+                JSONObject().put("fullname", userFullname).put("blocked", blocked)
+            )
+        )
+    }
+
+    /** t2 fullname for [username] from their about page ("" on failure). */
+    fun resolveUserFullname(context: Context, username: String): String {
+        val id = fetchUserAbout(context, username).optString("id")
+        if (id.isEmpty()) return ""
+        return if (id.startsWith("t2_")) id else "t2_$id"
+    }
+
+    /** Subreddits the logged-in user is subscribed to (main menu). */
+    fun fetchSubscribedSubreddits(context: Context): List<RustSubreddit> {
+        val path = RustCore.callString("api.subscribed_path", JSONObject(), "path")
+        val raw = getJsonText(context, path)
+        val out = RustCore.call("reddit.parse_subreddit_list", JSONObject().put("json", raw))
+        val arr = out.optJSONArray("subreddits") ?: JSONArray()
+        return (0 until arr.length()).mapNotNull { i ->
+            arr.optJSONObject(i)?.let { RustSubreddit.fromJson(it) }
+        }
+    }
+
+    data class MultiListItem(val name: String, val path: String)
+
+    /** Multireddits owned by [username] (`/user/<name>/multis`). */
+    fun fetchMultireddits(context: Context, username: String): List<MultiListItem> {
+        val path = RustCore.callString(
+            "api.multis_path", JSONObject().put("username", username), "path"
+        )
+        val raw = getJsonText(context, path)
+        val out = RustCore.call("reddit.parse_multireddits", JSONObject().put("json", raw))
+        val arr = out.optJSONArray("multis") ?: JSONArray()
+        return (0 until arr.length()).mapNotNull { i ->
+            val obj = arr.optJSONObject(i) ?: return@mapNotNull null
+            val name = obj.optString("name")
+            val path = obj.optString("path")
+            if (name.isEmpty()) null else MultiListItem(name, path)
+        }
+    }
 }

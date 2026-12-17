@@ -88,6 +88,7 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
         supportActionBar?.title = defaultTitle()
 
         swipe = findViewById(R.id.swipe)
+        swipe.isEnabled = Prefs.swipeRefreshEnabled(this)
         list = findViewById(R.id.list)
         progress = findViewById(R.id.progress)
         emptyText = findViewById(R.id.empty_text)
@@ -121,6 +122,9 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
                     showUserCommentMenu(comment, anchor)
                 override fun onCommentMediaMenu(url: String, anchor: View) =
                     showCommentMediaMenu(url, anchor)
+                override fun onCollapseThread(comment: RustComment) {
+                    commentAdapter?.collapseThread(comment)
+                }
                 override fun onAuthorClick(author: String) = openUserPosts(author)
                 override fun onMoreClick(more: RustMore, position: Int) {
                     UiHelpers.toast(this@ListingActivity, "Load more is available in the post view")
@@ -136,6 +140,9 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
         list.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
                 if (dy != 0) chainFetchCount = 0
+                if (dy > 0 && Prefs.markReadOnScroll(this@ListingActivity)) {
+                    markReadOnScroll(recyclerView)
+                }
                 maybeLoadNextPage(recyclerView)
             }
 
@@ -147,7 +154,9 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
                 }
             }
         })
-        UiHelpers.attachToolbarHideOnScroll(toolbar, list)
+        if (Prefs.hideToolbarOnScroll(this)) {
+            UiHelpers.attachToolbarHideOnScroll(toolbar, list)
+        }
 
         swipe.setOnRefreshListener { loadInitial(fresh = true) }
         loadInitial(fresh = false)
@@ -163,6 +172,7 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
         if (newFontScales != fontScaleSnapshot || prefsChanged) {
             fontScaleSnapshot = newFontScales
             postAdapter.notifyDataSetChanged()
+            commentAdapter?.rebuild()
             commentAdapter?.notifyDataSetChanged()
         }
         // Re-apply the post-layout preference when returning from Settings.
@@ -449,6 +459,16 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
 
     override fun onPostClick(post: RustPost) {
         markRead(post)
+        // Post tap action (Settings -> Behaviour): "link" opens the post
+        // URL; everything else (incl. unset) opens the comments.
+        if (Prefs.postTapAction(this) == "link" && !post.isSelf && post.findUrl.isNotEmpty()) {
+            LinkHandler.open(this, post.findUrl)
+        } else {
+            openComments(post)
+        }
+    }
+
+    private fun openComments(post: RustPost) {
         startActivity(
             CommentListingActivity.intent(
                 this, post.subreddit.ifEmpty { null }, post.id, null,
@@ -461,12 +481,36 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
 
     override fun onCommentsClick(post: RustPost) {
         markRead(post)
-        startActivity(
-            CommentListingActivity.intent(
-                this, post.subreddit.ifEmpty { null }, post.id, null,
-                commentSortFor(post), post
-            )
-        )
+        openComments(post)
+    }
+
+    /** Mark every post scrolled past the first visible row as read. */
+    private fun markReadOnScroll(recyclerView: RecyclerView) {
+        if (useCommentsAdapter()) return
+        val manager = recyclerView.layoutManager ?: return
+        val first = when (manager) {
+            is androidx.recyclerview.widget.LinearLayoutManager ->
+                manager.findFirstVisibleItemPosition()
+            is androidx.recyclerview.widget.StaggeredGridLayoutManager ->
+                manager.findFirstVisibleItemPositions(null)
+                    .filter { it >= 0 }.minOrNull() ?: -1
+            else -> -1
+        }
+        if (first <= 0) return
+        val prevFlag = Prefs.markPostsAsReadCached
+        Prefs.markPostsAsReadCached = true
+        var changed = false
+        val limit = minOf(first, posts.size)
+        for (i in 0 until limit) {
+            val post = posts[i]
+            if (!post.isRead) {
+                post.isRead = true
+                Prefs.markPostRead(post.id)
+                changed = true
+            }
+        }
+        Prefs.markPostsAsReadCached = prevFlag
+        if (changed) postAdapter.notifyItemRangeChanged(0, limit)
     }
 
     override fun onVote(post: RustPost, dir: Int) = voteOnPost(post, dir)
@@ -613,7 +657,35 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
         }
         if (post.author.isNotEmpty() && post.author != "[deleted]") {
             menu.add(0, 13, 0, "u/${post.author} (posts)")
+            val blocked = post.author in Prefs.blockedUsers()
+            menu.add(0, 18, 0, if (blocked) "Unblock u/${post.author}" else "Block u/${post.author}")
+            if (AccountManager.isLoggedIn()) {
+                menu.add(0, 26, 0, "Message u/${post.author}")
+            }
         }
+        menu.add(0, 16, 0, if (post.isRead) "Mark unread" else "Mark read")
+        menu.add(0, 17, 0, "Report")
+        if (post.subreddit.isNotEmpty()) {
+            val fav = post.subreddit in Prefs.favouriteSubreddits()
+            menu.add(0, 19, 0, if (fav) "Remove r/${post.subreddit} favourite" else "Favourite r/${post.subreddit}")
+            menu.add(0, 20, 0, "Subscribe/Unsubscribe r/${post.subreddit}")
+            val subBlocked = post.subreddit in Prefs.blockedSubreddits()
+            menu.add(
+                0, 22, 0,
+                if (subBlocked) "Unblock r/${post.subreddit}" else "Block r/${post.subreddit}"
+            )
+        }
+        if (post.crosspostParent.isNotEmpty()) {
+            menu.add(0, 25, 0, "Open original post")
+        }
+        val ownPost = Prefs.username != null && post.author == Prefs.username
+        if (ownPost && post.isSelf) {
+            menu.add(0, 21, 0, "Edit post")
+        }
+        if (ownPost) {
+            menu.add(0, 23, 0, "Delete post")
+        }
+        menu.add(0, 24, 0, "Properties")
         popup.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 1 -> onPostClick(post)
@@ -622,8 +694,8 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
                 4 -> openImage(post)
                 5 -> toggleSave(post)
                 6 -> hidePost(post)
-                7 -> UiHelpers.shareText(this, "https://www.reddit.com${post.permalink}")
-                8 -> UiHelpers.copyToClipboard(this, "link", "https://www.reddit.com${post.permalink}")
+                7 -> UiHelpers.shareText(this, shareTextForPost(post))
+                8 -> UiHelpers.copyToClipboard(this, "link", postPermalinkUrl(post))
                 9 -> UiHelpers.copyToClipboard(this, "title", post.title)
                 10 -> voteOnPost(post, 1)
                 11 -> voteOnPost(post, -1)
@@ -631,10 +703,210 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
                 13 -> openUserPosts(post.author)
                 14 -> saveMedia(post)
                 15 -> goToSubreddit(post.subreddit)
+                16 -> togglePostRead(post)
+                17 -> reportThing(post.name)
+                18 -> UiHelpers.toggleBlockedUser(this, post.author) { refreshComments() }
+                19 -> toggleFavouriteSubreddit(post.subreddit)
+                20 -> toggleSubscription(post.subreddit)
+                21 -> editOwnPost(post)
+                22 -> toggleBlockedSubreddit(post.subreddit)
+                23 -> deleteOwnPost(post)
+                24 -> showPostProperties(post)
+                25 -> LinkHandler.open(
+                    this,
+                    "https://www.reddit.com/comments/${post.crosspostParent.removePrefix("t3_")}"
+                )
+                26 -> startActivity(
+                    PMSendActivity.intent(this, to = post.author, subject = "", message = "")
+                )
             }
             true
         }
         popup.show()
+    }
+
+    private fun refreshComments() {
+        commentAdapter?.refreshPrefs(this)
+        commentAdapter?.rebuild()
+        commentAdapter?.notifyDataSetChanged()
+    }
+
+    /** Permalink honoring the sharing-domain preference. */
+    protected fun postPermalinkUrl(post: RustPost): String {
+        val host = when (Prefs.sharingDomain(this)) {
+            "old_reddit" -> "old.reddit.com"
+            "np_reddit" -> "np.reddit.com"
+            "short_reddit" -> return "https://redd.it/${post.id}"
+            else -> "www.reddit.com"
+        }
+        return "https://$host${post.permalink}"
+    }
+
+    private fun shareTextForPost(post: RustPost): String {
+        val link = postPermalinkUrl(post)
+        val desc = post.selftextPlain.trim()
+        return if (Prefs.sharingIncludeDesc(this) && desc.isNotEmpty()) {
+            "${post.title}\n\n$desc\n\n$link"
+        } else {
+            link
+        }
+    }
+
+    private fun togglePostRead(post: RustPost) {
+        val index = posts.indexOf(post)
+        if (post.isRead) {
+            Prefs.markPostUnread(post.id)
+            post.isRead = false
+        } else {
+            val prevFlag = Prefs.markPostsAsReadCached
+            Prefs.markPostsAsReadCached = true
+            Prefs.markPostRead(post.id)
+            Prefs.markPostsAsReadCached = prevFlag
+            post.isRead = true
+        }
+        if (index >= 0) postAdapter.notifyItemChanged(index)
+    }
+
+    protected fun reportThing(fullname: String) {
+        if (!requireLogin()) return
+        UiHelpers.showReportDialog(this, fullname) { reason ->
+            apiCall(
+                block = { RedditApi.report(this, fullname, reason); Unit },
+                ui = { UiHelpers.toast(this, "Reported") },
+                onError = { e -> UiHelpers.toast(this, e.message ?: "Report failed") }
+            )
+        }
+    }
+
+    private fun toggleFavouriteSubreddit(subreddit: String) {
+        if (subreddit.isEmpty()) return
+        val favourites = Prefs.favouriteSubreddits()
+        if (subreddit in favourites) {
+            favourites.remove(subreddit)
+            UiHelpers.toast(this, "Removed r/$subreddit from favourites")
+        } else {
+            favourites.add(subreddit)
+            UiHelpers.toast(this, "Added r/$subreddit to favourites")
+        }
+        Prefs.setFavouriteSubreddits(favourites)
+    }
+
+    private fun toggleSubscription(subreddit: String) {
+        if (subreddit.isEmpty()) return
+        if (!requireLogin()) return
+        apiCall(
+            block = {
+                val about = RedditApi.fetchSubredditAbout(this, subreddit)
+                RedditApi.subscribe(this, about.name, !about.subscriber)
+                about.subscriber
+            },
+            ui = { wasSubscribed ->
+                UiHelpers.toast(
+                    this,
+                    if (wasSubscribed) "Unsubscribed from r/$subreddit"
+                    else "Subscribed to r/$subreddit"
+                )
+            },
+            onError = { e -> UiHelpers.toast(this, e.message ?: "Subscription failed") }
+        )
+    }
+
+    private fun toggleBlockedSubreddit(subreddit: String) {
+        if (subreddit.isEmpty()) return
+        val blocked = subreddit !in Prefs.blockedSubreddits()
+        Prefs.setBlockedSubreddit(subreddit, blocked)
+        UiHelpers.toast(
+            this,
+            if (blocked) "Blocked r/$subreddit" else "Unblocked r/$subreddit"
+        )
+        loadInitial(fresh = true)
+    }
+
+    private fun editOwnPost(post: RustPost) {
+        val input = android.widget.EditText(this).apply {
+            setText(post.selftext)
+            setSelection(text.length)
+            minLines = 5
+        }
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("Edit post")
+            .setView(input)
+            .setPositiveButton("Save") { _, _ ->
+                val newText = input.text.toString()
+                apiCall(
+                    block = { RedditApi.editThing(this, post.name, newText); Unit },
+                    ui = {
+                        val index = posts.indexOf(post)
+                        if (index >= 0) {
+                            val updated = post.copy(selftext = newText)
+                            updated.isRead = post.isRead
+                            posts[index] = updated
+                            postAdapter.posts = posts
+                            postAdapter.notifyItemChanged(index)
+                        }
+                        UiHelpers.toast(this, "Post edited")
+                    },
+                    onError = { e -> UiHelpers.toast(this, e.message ?: "Edit failed") }
+                )
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun deleteOwnPost(post: RustPost) {
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("Delete post")
+            .setMessage("Delete this post permanently?")
+            .setPositiveButton("Delete") { _, _ ->
+                apiCall(
+                    block = { RedditApi.deleteThing(this, post.name); Unit },
+                    ui = {
+                        val index = posts.indexOf(post)
+                        if (index >= 0) {
+                            posts.removeAt(index)
+                            postAdapter.posts = posts
+                            postAdapter.notifyItemRemoved(index)
+                        }
+                        UiHelpers.toast(this, "Post deleted")
+                    },
+                    onError = { e -> UiHelpers.toast(this, e.message ?: "Delete failed") }
+                )
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun showPostProperties(post: RustPost) {
+        UiHelpers.showPropertiesDialog(
+            this, "Post properties",
+            listOf(
+                "Name" to post.name,
+                "ID" to post.id,
+                "Subreddit" to post.subreddit,
+                "Author" to post.author,
+                "Domain" to post.domain,
+                "Score" to post.score.toString(),
+                "Comments" to post.numComments.toString(),
+                "Upvote ratio" to post.upvoteRatio.toString(),
+                "Flair" to post.linkFlairText,
+                "Author flair" to post.authorFlairText,
+                "Created" to "${post.createdUtc} (${UiHelpers.timeAgoShort(post.createdUtc)} ago)",
+                "Permalink" to post.permalink,
+                "URL" to post.findUrl,
+                "Hint" to post.postHint,
+                "Flags" to listOf(
+                    if (post.over18) "NSFW" else "",
+                    if (post.spoiler) "spoiler" else "",
+                    if (post.stickied) "stickied" else "",
+                    if (post.archived) "archived" else "",
+                    if (post.saved) "saved" else "",
+                    if (post.hidden) "hidden" else "",
+                    if (post.isRead) "read" else ""
+                ).filter { it.isNotEmpty() }.joinToString(", "),
+                "Crosspost parent" to post.crosspostParent,
+                "Gilded" to post.gilded.toString()
+            )
+        )
     }
 
     /** Best single media URL to save for [post] ("" = nothing savable). */
@@ -714,7 +986,7 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
 
     protected fun openUserPosts(author: String) {
         if (author.isEmpty() || author == "[deleted]") return
-        startActivity(PostListingActivity.userIntent(this, "user_posts", author, Prefs.defaultPostSort(this).first))
+        startActivity(PostListingActivity.userIntent(this, "user_posts", author, Prefs.userPostSort(this).first))
     }
 
     protected fun requireLogin(): Boolean {
@@ -739,6 +1011,18 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
         popup.menu.add(0, 1, 0, "Copy text")
         if (comment.context.isNotEmpty()) popup.menu.add(0, 2, 0, "Open context")
         popup.menu.add(0, 3, 0, "u/${comment.author} (posts)")
+        popup.menu.add(0, 4, 0, "Share")
+        popup.menu.add(0, 5, 0, "Report")
+        popup.menu.add(0, 6, 0, "Collapse thread")
+        popup.menu.add(0, 7, 0, "Properties")
+        if (comment.author.isNotEmpty() && comment.author != "[deleted]") {
+            val blocked = comment.author in Prefs.blockedUsers()
+            popup.menu.add(
+                0, 8, 0,
+                if (blocked) "Unblock u/${comment.author}" else "Block u/${comment.author}"
+            )
+            popup.menu.add(0, 9, 0, "u/${comment.author} (profile)")
+        }
         popup.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 1 -> UiHelpers.copyToClipboard(this, "comment", comment.body)
@@ -748,10 +1032,48 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
                     else "https://www.reddit.com${comment.context}"
                 )
                 3 -> openUserPosts(comment.author)
+                4 -> UiHelpers.shareText(
+                    this,
+                    if (comment.context.startsWith("http")) comment.context
+                    else "https://www.reddit.com${comment.context}"
+                )
+                5 -> reportThing(comment.name)
+                6 -> commentAdapter?.collapseThread(comment)
+                7 -> showCommentProperties(comment)
+                8 -> UiHelpers.toggleBlockedUser(this, comment.author) { refreshComments() }
+                9 -> UiHelpers.showUserProfileDialog(this, comment.author)
             }
             true
         }
         popup.show()
+    }
+
+    private fun showCommentProperties(comment: RustComment) {
+        UiHelpers.showPropertiesDialog(
+            this, "Comment properties",
+            listOf(
+                "Name" to comment.name,
+                "ID" to comment.id,
+                "Author" to comment.author,
+                "Subreddit" to comment.subreddit,
+                "Score" to comment.score.toString(),
+                "Likes" to comment.likes,
+                "Created" to "${comment.createdUtc} (${UiHelpers.timeAgoShort(comment.createdUtc)} ago)",
+                "Edited" to comment.editedUtc.toString(),
+                "Depth" to comment.depth.toString(),
+                "Parent" to comment.parentId,
+                "Link" to comment.linkId,
+                "Context" to comment.context,
+                "Flair" to comment.authorFlairText,
+                "Flags" to listOf(
+                    if (comment.stickied) "stickied" else "",
+                    if (comment.saved) "saved" else "",
+                    if (comment.collapsed) "collapsed" else "",
+                    if (comment.collapsedReason.isNotEmpty()) comment.collapsedReason else ""
+                ).filter { it.isNotEmpty() }.joinToString(", "),
+                "Body chars" to comment.body.length.toString()
+            )
+        )
     }
 
     companion object {

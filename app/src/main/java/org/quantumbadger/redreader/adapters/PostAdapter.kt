@@ -44,11 +44,28 @@ class PostAdapter(
     private var linksScale = 1f
     private var primaryColor = Color.WHITE
     private var readColor = Color.GRAY
+    // Wired preference snapshot (subtitle items / thumbs / precache).
+    private var subtitleItems: List<String>? = null
+    private var selfPostTapAction = "collapse"
+    private var showCommentsButton = true
+    private var thumbsAllowed = true
+    private var spoilerThumbsAllowed = false
+    private var thumbRatio = 1f
+    private var hiResThumbMult = 1
+    private var precacheAllowed = false
 
     /** Re-read prefs/theme; returns true when a value actually changed. */
     fun refreshPrefs(context: Context): Boolean {
         val newPrimary = UiHelpers.resolveThemeColor(context, android.R.attr.textColorPrimary)
-        val newShowNsfw = Prefs.showNsfw(context)
+        val newShowNsfw = Prefs.showNsfw(context) || Prefs.thumbnailsNsfwShow(context)
+        val newSubtitleItems = Prefs.subtitleItems(context)
+        val newSelfPostTap = Prefs.selfPostTapAction(context)
+        val newShowComments = Prefs.showCommentsButton(context)
+        val newThumbsAllowed = Prefs.modeAllowsNow(context, Prefs.thumbnailsShowListMode(context))
+        val newSpoilerThumbs = Prefs.thumbnailsSpoilerShow(context)
+        val newThumbRatio = Prefs.thumbnailSizeRatio(context)
+        val newHiResMult = if (Prefs.modeAllowsNow(context, Prefs.highResThumbnailsMode(context))) 2 else 1
+        val newPrecache = Prefs.modeAllowsNow(context, Prefs.precacheImagesMode(context))
         val newPosts = Prefs.fontScaleFor(context, R.string.pref_appearance_fontscale_posts_key)
         val newSubs = Prefs.fontScaleFor(context, R.string.pref_appearance_fontscale_post_subtitles_key)
         val newBody = Prefs.fontScaleFor(context, R.string.pref_appearance_fontscale_bodytext_key)
@@ -56,7 +73,11 @@ class PostAdapter(
         val newRead = UiHelpers.resolveThemeColor(context, R.attr.rrSubTextCol)
         val changed = prefsReady && (newShowNsfw != showNsfwCached || newPosts != postsScale ||
             newSubs != subtitlesScale || newBody != bodyScale || newLinks != linksScale ||
-            newPrimary != primaryColor || newRead != readColor)
+            newPrimary != primaryColor || newRead != readColor ||
+            newSubtitleItems != subtitleItems || newSelfPostTap != selfPostTapAction ||
+            newShowComments != showCommentsButton || newThumbsAllowed != thumbsAllowed ||
+            newSpoilerThumbs != spoilerThumbsAllowed || newThumbRatio != thumbRatio ||
+            newHiResMult != hiResThumbMult || newPrecache != precacheAllowed)
         showNsfwCached = newShowNsfw
         postsScale = newPosts
         subtitlesScale = newSubs
@@ -64,6 +85,14 @@ class PostAdapter(
         linksScale = newLinks
         primaryColor = newPrimary
         readColor = newRead
+        subtitleItems = newSubtitleItems
+        selfPostTapAction = newSelfPostTap
+        showCommentsButton = newShowComments
+        thumbsAllowed = newThumbsAllowed
+        spoilerThumbsAllowed = newSpoilerThumbs
+        thumbRatio = newThumbRatio
+        hiResThumbMult = newHiResMult
+        precacheAllowed = newPrecache
         prefsReady = true
         return changed
     }
@@ -167,12 +196,22 @@ class PostAdapter(
         holder.title.setTextColor(if (post.isRead) readColor else primaryColor)
 
         // Self-text preview (plain text precomputed by the Rust core at
-        // parse time; legacy JNI cache only as fallback)
-        if (!compact && post.isSelf && post.selftext.isNotEmpty()) {
+        // parse time; legacy JNI cache only as fallback). The self-post
+        // tap action setting can hide it or make tapping it collapse it.
+        if (!compact && post.isSelf && post.selftext.isNotEmpty() &&
+            selfPostTapAction != "nothing"
+        ) {
             holder.selftext.visibility = View.VISIBLE
             holder.selftext.text = post.selftextPlain.ifEmpty { plainText(post.selftext) }
+            holder.selftext.setOnClickListener {
+                if (selfPostTapAction == "collapse") {
+                    holder.selftext.visibility =
+                        if (holder.selftext.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+                }
+            }
         } else {
             holder.selftext.visibility = View.GONE
+            holder.selftext.setOnClickListener(null)
         }
 
         // Thumbnail / inline image preview: full-width at natural aspect
@@ -183,16 +222,30 @@ class PostAdapter(
             ?: context.resources.displayMetrics.widthPixels
         // Single bundled JNI call for everything this row needs
         // (thumb choice+height, subtitle, score/comments) — was 4-6 calls.
-        val row = postRow(post, thumbWidthPx(holder, context), targetWidthPx)
+        val effectiveTargetPx = (targetWidthPx * hiResThumbMult).coerceAtLeast(1)
+        val row = postRow(post, thumbWidthPx(holder, context), effectiveTargetPx)
         val imageUrl = row.optString("thumbUrl")
-        val hideImage = post.over18 && !showNsfw || post.spoiler
+        val hideImage = !thumbsAllowed || (post.over18 && !showNsfw) ||
+            (post.spoiler && !spoilerThumbsAllowed)
         if (imageUrl.isNotEmpty() && !hideImage && !post.isSelf) {
             holder.thumbContainer.visibility = View.VISIBLE
             // Fix the thumb height from known aspect BEFORE loading, so the
             // card height (and staggered span assignment) cannot change
             // when the bitmap arrives asynchronously.
             applyThumbHeight(holder, row)
-            ImageLoader.load(context, imageUrl, holder.thumb, maxDimension = targetWidthPx)
+            val loadDimension =
+                (effectiveTargetPx * thumbRatio).toInt().coerceAtLeast(1)
+            ImageLoader.load(context, imageUrl, holder.thumb, maxDimension = loadDimension)
+            // Precache the next few posts' thumbnails (Settings -> Cache).
+            if (precacheAllowed) {
+                for (j in 1..3) {
+                    val next = posts.getOrNull(position + j) ?: break
+                    val nextUrl = next.previewSource.ifEmpty { next.thumbnail }
+                    if (nextUrl.isNotEmpty() && nextUrl != imageUrl) {
+                        ImageLoader.preload(context, nextUrl)
+                    }
+                }
+            }
             holder.thumb.setOnClickListener { callbacks.onImageClick(post) }
             // Play badge for video/GIF posts (GIFs arrive as mp4 variants).
             val showPlayBadge = post.isVideo || post.mediaVideoUrl.isNotEmpty() ||
@@ -228,6 +281,7 @@ class PostAdapter(
         holder.scoreText.text = row.optString("scoreText")
         // Compact affordance: [comment icon] 16.5k (actual total, compressed).
         holder.commentsText.text = row.optString("commentsText")
+        holder.commentsText.visibility = if (showCommentsButton) View.VISIBLE else View.GONE
         applyCommentIcon(holder, density)
 
         holder.root.setOnClickListener { callbacks.onPostClick(post) }
@@ -320,6 +374,12 @@ class PostAdapter(
                 .put("authorFlairText", post.authorFlairText)
                 .put("score", post.score)
                 .put("numComments", post.numComments.toLong())
+                .put("upvoteRatio", post.upvoteRatio)
+                .put("gilded", post.gilded.toLong())
+                .put("crosspostParent", post.crosspostParent)
+                .also { args ->
+                    subtitleItems?.let { args.put("subtitleItems", JSONArray(it)) }
+                }
         )
     }
 

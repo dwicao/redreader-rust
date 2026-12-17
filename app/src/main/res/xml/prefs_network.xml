@@ -21,29 +21,13 @@
 
 	<PreferenceCategory android:title="@string/prefs_category_network">
 
-		<CheckBoxPreference
-				android:title="@string/pref_network_tor_title"
-				android:key="@string/pref_network_tor_key"
-				android:summary="@string/pref_network_tor_summary"
-				android:defaultValue="false"/>
+		<!-- Tor and custom-DNS preferences were removed in the Rust port:
+		     they were never wired to the HTTP stack, so the settings
+		     screen no longer shows dead entries. -->
 
 		<EditTextPreference
 				android:title="@string/pref_reddit_client_id_override_title"
 				android:key="@string/pref_reddit_client_id_override_key"
-				android:defaultValue=""/>
-
-		<ListPreference
-				android:title="@string/pref_network_dns_provider_title"
-				android:key="@string/pref_network_dns_provider_key"
-				android:summary="@string/pref_network_dns_provider_summary"
-				android:entries="@array/pref_network_dns_providers"
-				android:entryValues="@array/pref_network_dns_providers_return"
-				android:defaultValue="system"/>
-
-		<EditTextPreference
-				android:title="@string/pref_network_dns_custom_url_title"
-				android:key="@string/pref_network_dns_custom_url_key"
-				android:summary="@string/pref_network_dns_custom_url_summary"
 				android:defaultValue=""/>
 
 	</PreferenceCategory>

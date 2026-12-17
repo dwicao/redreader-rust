@@ -123,6 +123,35 @@ pub fn compose(to: &str, subject: &str, text: &str) -> Value {
     )
 }
 
+pub fn report(fullname: &str, reason: &str) -> Value {
+    req(
+        "/api/report.json",
+        pairs(&[
+            ("api_type", "json"),
+            ("thing_id", fullname),
+            ("reason", reason),
+            ("raw_json", "1"),
+        ]),
+    )
+}
+
+pub fn block_user(user_fullname: &str, blocked: bool) -> Value {
+    let path = if blocked {
+        "/api/block.json"
+    } else {
+        "/api/unblock.json"
+    };
+    req(path, pairs(&[("id", user_fullname)]))
+}
+
+pub fn subscribed_subreddits_path() -> String {
+    "/subreddits/mine/subscriber.json?raw_json=1&limit=100".to_string()
+}
+
+pub fn multireddits_path(username: &str) -> String {
+    format!("/user/{}/multis.json?raw_json=1", url_encode(username))
+}
+
 pub fn mark_read(fullname: &str) -> Value {
     req("/api/read_message.json", pairs(&[("id", fullname)]))
 }
@@ -263,6 +292,16 @@ mod tests {
             body(&compose("bob", "s", "b")),
             "api_type=json&to=bob&subject=s&text=b&raw_json=1"
         );
+        assert_eq!(report("t3_a", "spam")[\"path"], "/api/report.json");
+        assert_eq!(
+            body(&report("t3_a", "spam")),
+            "api_type=json&thing_id=t3_a&reason=spam&raw_json=1"
+        );
+        assert_eq!(block_user("t2_b", true)["path"], "/api/block.json");
+        assert_eq!(block_user("t2_b", false)["path"], "/api/unblock.json");
+        assert_eq!(body(&block_user("t2_b", true)), "id=t2_b");
+        assert!(subscribed_subreddits_path().starts_with("/subreddits/mine/subscriber"));
+        assert_eq!(multireddits_path("bob"), "/user/bob/multis.json?raw_json=1");
     }
 
     #[test]

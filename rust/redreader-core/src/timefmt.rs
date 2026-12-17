@@ -134,6 +134,106 @@ pub fn post_subtitle(
     out
 }
 
+/// Post subtitle with an explicit item selection (Appearance settings):
+/// only the named parts render, in canonical order, followed by the same
+/// trailing flags as [post_subtitle].
+#[allow(clippy::too_many_arguments)]
+pub fn post_subtitle_items(
+    author: &str,
+    subreddit: &str,
+    time_ago: &str,
+    domain: &str,
+    is_self: bool,
+    stickied: bool,
+    over18: bool,
+    spoiler: bool,
+    archived: bool,
+    saved: bool,
+    hidden: bool,
+    distinguished: &str,
+    author_flair: &str,
+    score_text: &str,
+    comments_text: &str,
+    upvote_ratio: f64,
+    gilded: i64,
+    crosspost_parent: &str,
+    items: &[String],
+) -> String {
+    let has = |name: &str| items.iter().any(|i| i == name);
+    let mut parts: Vec<String> = Vec::new();
+    if has("author") && !author.is_empty() {
+        parts.push(format!("u/{}", author));
+    }
+    if has("flair") && !author_flair.is_empty() {
+        parts.push(author_flair.to_string());
+    }
+    if has("score") {
+        parts.push(score_text.to_string());
+    }
+    if has("upvote_ratio") && upvote_ratio > 0.0 {
+        parts.push(format!("{}% upvoted", (upvote_ratio * 100.0).round() as i64));
+    }
+    if has("comments") {
+        parts.push(format!("{} comments", comments_text));
+    }
+    if has("age") && !time_ago.is_empty() {
+        parts.push(time_ago.to_string());
+    }
+    if has("gold") && gilded > 0 {
+        parts.push(format!("gold x{}", gilded));
+    }
+    if has("subreddit") && !subreddit.is_empty() {
+        parts.push(format!("r/{}", subreddit));
+    }
+    if has("domain") && !domain.is_empty() && !is_self {
+        parts.push(domain.to_string());
+    }
+    if has("sticky") && stickied {
+        parts.push("stickied".to_string());
+    }
+    if has("spoiler") && spoiler {
+        parts.push("spoiler".to_string());
+    }
+    if has("nsfw") && over18 {
+        parts.push("NSFW".to_string());
+    }
+    if has("crosspost") && !crosspost_parent.is_empty() {
+        parts.push("crosspost".to_string());
+    }
+    if has("locked") && archived {
+        parts.push("locked".to_string());
+    }
+    // Trailing flags (always, as in the default subtitle).
+    if stickied && !has("sticky") {
+        parts.push("stickied".to_string());
+    }
+    if over18 && !has("nsfw") {
+        parts.push("NSFW".to_string());
+    }
+    if spoiler && !has("spoiler") {
+        parts.push("spoiler".to_string());
+    }
+    if archived && !has("locked") {
+        parts.push("archived".to_string());
+    }
+    if saved {
+        parts.push("saved".to_string());
+    }
+    if hidden {
+        parts.push("hidden".to_string());
+    }
+    if !distinguished.is_empty() {
+        parts.push(distinguished.to_string());
+    }
+    if parts.is_empty() {
+        return post_subtitle(
+            author, subreddit, time_ago, domain, is_self, stickied, over18, spoiler,
+            archived, saved, hidden, distinguished, author_flair,
+        );
+    }
+    parts.join(" • ")
+}
+
 /// Comment header line: `author (OP) • flair • score • age • flags...`.
 #[allow(clippy::too_many_arguments)]
 pub fn comment_header(
@@ -156,6 +256,59 @@ pub fn comment_header(
         out += &format!(" • {}", author_flair);
     }
     out += &format!(" • {} • {}", score_text, time_ago);
+    if edited {
+        out += " • edited";
+    }
+    if stickied {
+        out += " • sticky";
+    }
+    if !distinguished.is_empty() {
+        out += &format!(" • {}", distinguished);
+    }
+    if new_msg {
+        out += " • new";
+    }
+    if collapsed {
+        out += " • collapsed";
+    }
+    out
+}
+
+/// Comment header with an explicit item selection (Appearance settings).
+/// Author (and flags) always render; flair/score/age/subreddit only when
+/// selected. Controversiality/gold have no parsed fields and are ignored.
+#[allow(clippy::too_many_arguments)]
+pub fn comment_header_items(
+    author: &str,
+    post_author: &str,
+    author_flair: &str,
+    score_text: &str,
+    time_ago: &str,
+    edited: bool,
+    stickied: bool,
+    distinguished: &str,
+    new_msg: bool,
+    collapsed: bool,
+    subreddit: &str,
+    items: &[String],
+) -> String {
+    let has = |name: &str| items.iter().any(|i| i == name);
+    let mut out = author.to_string();
+    if author == post_author && !post_author.is_empty() {
+        out += " (OP)";
+    }
+    if has("flair") && !author_flair.is_empty() {
+        out += &format!(" • {}", author_flair);
+    }
+    if has("score") {
+        out += &format!(" • {}", score_text);
+    }
+    if has("age") && !time_ago.is_empty() {
+        out += &format!(" • {}", time_ago);
+    }
+    if has("subreddit") && !subreddit.is_empty() {
+        out += &format!(" • r/{}", subreddit);
+    }
     if edited {
         out += " • edited";
     }
@@ -241,5 +394,26 @@ mod tests {
         assert_eq!(h, "alice (OP) • mod • 1.2k • 5m • edited • admin • new");
         let h = comment_header("bob", "alice", "", "42", "1h", false, true, "", false, true);
         assert_eq!(h, "bob • 42 • 1h • sticky • collapsed");
+    }
+
+    #[test]
+    fn subtitle_and_header_item_selection() {
+        let items: Vec<String> = ["author", "score", "age", "subreddit"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        let s = post_subtitle_items(
+            "bob", "android", "3h", "example.com", false,
+            false, false, false, false, false, false, "", "flair",
+            "1.2k", "340", 0.93, 0, "", &items,
+        );
+        assert_eq!(s, "u/bob • 1.2k • 3h • r/android");
+
+        let h = comment_header_items(
+            "alice", "bob", "mod", "42", "5m", false, true, "", false, false,
+            "android", &items,
+        );
+        // score/age/subreddit selected; flair not selected here.
+        assert_eq!(h, "alice • 42 • 5m • r/android • sticky");
     }
 }

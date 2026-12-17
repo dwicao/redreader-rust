@@ -69,6 +69,12 @@ object ImageLoader {
         }
     }
 
+    /** Warm the disk cache for [url] without decoding (precache). */
+    fun preload(context: Context, url: String) {
+        if (url.isEmpty()) return
+        executor.execute { downloadBytes(context, url) }
+    }
+
     /** Blocking download+decode (call from a background thread). Streams
      *  the download straight to the cache file and decodes from disk —
      *  the whole compressed byte array is never held in memory. */

@@ -12,9 +12,8 @@ class RegularCachePruner : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         Prefs.init(context)
         Thread {
-            val maxAgeMs = 30L * 24L * 60L * 60L * 1000L
-            DiskCache.prune(context, maxAgeMs)
-            ImageLoader.pruneOld(context, maxAgeMs)
+            DiskCache.prune(context, Prefs.cacheMaxAgeEntryMs(context))
+            ImageLoader.pruneOld(context, Prefs.cacheMaxAgeImageMs(context))
         }.start()
     }
 }

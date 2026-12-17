@@ -567,10 +567,43 @@ pub fn parse_subreddit_about(root: &Value) -> Value {
     normalize_subreddit(data)
 }
 
+/// Parse a subreddit Listing (`/subreddits/mine/subscriber.json`).
+pub fn parse_subreddit_list(root: &Value) -> Value {
+    let subs: Vec<Value> = root
+        .get("data")
+        .and_then(|d| d.get("children"))
+        .and_then(|c| c.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|child| child.get("data"))
+                .map(normalize_subreddit)
+                .collect()
+        })
+        .unwrap_or_default();
+    json!({ "subreddits": subs })
+}
+
+/// Parse `/user/<name>/multis.json` (a bare array of multi things).
+pub fn parse_multireddits(root: &Value) -> Value {
+    let arr = root.as_array().cloned().unwrap_or_default();
+    let multis: Vec<Value> = arr
+        .iter()
+        .filter_map(|m| {
+            let data = m.get("data")?;
+            Some(json!({
+                "name": s(data, "name"),
+                "path": s(data, "path"),
+            }))
+        })
+        .collect();
+    json!({ "multis": multis })
+}
+
 /// Parse `/user/<name>/about.json` (a t2 thing).
 pub fn parse_user_about(root: &Value) -> Value {
     let data = root.get("data").unwrap_or(root);
     json!({
+        "id": s(data, "id"),
         "name": s(data, "name"),
         "createdUtc": f64_of(data, "created_utc"),
         "linkKarma": i64_of(data, "link_karma"),

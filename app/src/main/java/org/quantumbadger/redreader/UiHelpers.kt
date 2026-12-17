@@ -29,6 +29,7 @@ import android.text.style.URLSpan
 import android.view.ContextThemeWrapper
 import android.view.View
 import android.view.animation.DecelerateInterpolator
+import android.widget.EditText
 import android.widget.PopupMenu
 import android.widget.TextView
 import android.widget.Toast
@@ -131,6 +132,91 @@ object UiHelpers {
             true
         }
         popup.show()
+    }
+
+    /** Report dialog (optional reason) for a post/comment/message fullname. */
+    fun showReportDialog(context: Context, fullname: String, onReport: (String) -> Unit) {
+        val input = EditText(context).apply { hint = "Reason (optional)" }
+        AlertDialog.Builder(context)
+            .setTitle("Report")
+            .setMessage("Report this to the Reddit admins/moderators?")
+            .setView(input)
+            .setPositiveButton("Report") { _, _ ->
+                onReport(input.text.toString().trim())
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    /**
+     * Toggle [username] in the local block list (always) and on Reddit
+     * when logged in (best-effort). [afterChange] refreshes visible rows.
+     */
+    fun toggleBlockedUser(activity: BaseActivity, username: String, afterChange: () -> Unit) {
+        val blocked = username !in Prefs.blockedUsers()
+        Prefs.setBlockedUser(username, blocked)
+        afterChange()
+        toast(
+            activity,
+            if (blocked) "Blocked u/$username" else "Unblocked u/$username"
+        )
+        if (AccountManager.isLoggedIn()) {
+            activity.apiCall(
+                block = {
+                    val fullname = RedditApi.resolveUserFullname(activity, username)
+                    if (fullname.isNotEmpty()) {
+                        RedditApi.blockUserByFullname(activity, fullname, blocked)
+                    }
+                    Unit
+                },
+                ui = { },
+                onError = { e ->
+                    CrashLog.log("UiHelpers", "block API failed user=$username", e)
+                }
+            )
+        }
+    }
+
+    /** User profile dialog (about data + jump to their posts/comments). */
+    fun showUserProfileDialog(activity: BaseActivity, username: String) {
+        activity.apiCall(
+            block = { RedditApi.fetchUserAbout(activity, username) },
+            ui = { about ->
+                if (activity.isFinishing || activity.isDestroyed) return@apiCall
+                val created = about.optDouble("createdUtc", 0.0)
+                val text = buildString {
+                    append("u/").append(about.optString("name").ifEmpty { username }).append("\n\n")
+                    append("Post karma: ").append(about.optLong("linkKarma")).append("\n")
+                    append("Comment karma: ").append(about.optLong("commentKarma")).append("\n")
+                    if (created > 0) {
+                        append("Account since: ").append(timeAgoShort(created)).append(" ago\n")
+                    }
+                    if (about.optBoolean("isGold")) append("Gold\n")
+                    if (about.optBoolean("isMod")) append("Moderator\n")
+                    if (about.optBoolean("over18")) append("NSFW\n")
+                }
+                AlertDialog.Builder(activity)
+                    .setTitle("u/$username")
+                    .setMessage(text)
+                    .setPositiveButton("Posts") { _, _ ->
+                        activity.startActivity(
+                            org.quantumbadger.redreader.activities.PostListingActivity.userIntent(
+                                activity, "user_posts", username, "new"
+                            )
+                        )
+                    }
+                    .setNeutralButton("Comments") { _, _ ->
+                        activity.startActivity(
+                            org.quantumbadger.redreader.activities.PostListingActivity.userIntent(
+                                activity, "user_comments", username, "new"
+                            )
+                        )
+                    }
+                    .setNegativeButton(android.R.string.close, null)
+                    .show()
+            },
+            onError = { e -> showError(activity, "User profile failed", e.message ?: "Unknown error") }
+        )
     }
 
     /**
@@ -413,7 +499,19 @@ object UiHelpers {
         // Ranges covered by tappable inline images: their tap opens the
         // viewer, so a URLSpan over the same range (linked image) must not
         // also become a competing ClickableSpan.
-        val imageSpans = editable.getSpans(0, editable.length, ImageSpan::class.java)
+        var imageSpans = editable.getSpans(0, editable.length, ImageSpan::class.java)
+        // Inline comment media preference (always | wifionly | never):
+        // when off, image placeholders are stripped from the text entirely.
+        val mediaAllowed = Prefs.modeAllowsNow(context, Prefs.inlineCommentMediaMode(context))
+        if (!mediaAllowed && imageSpans.isNotEmpty()) {
+            for (span in imageSpans.sortedByDescending { editable.getSpanStart(it) }) {
+                val start = editable.getSpanStart(span)
+                val end = editable.getSpanEnd(span)
+                if (start >= 0 && end > start) editable.delete(start, end)
+            }
+            imageSpans = emptyArray()
+        }
+        val linksClickable = Prefs.linkTextClickable(context)
         val imageRanges = imageSpans
             .filter { !it.source.isNullOrEmpty() }
             .map { editable.getSpanStart(it) to editable.getSpanEnd(it) }
@@ -423,6 +521,7 @@ object UiHelpers {
             val end = editable.getSpanEnd(span)
             val flags = editable.getSpanFlags(span)
             editable.removeSpan(span)
+            if (!linksClickable) continue
             if (imageRanges.any { (s, e) -> start < e && s < end }) continue
             val url = span.url
             val clickable = object : android.text.style.ClickableSpan() {
@@ -451,7 +550,76 @@ object UiHelpers {
             editable.setSpan(clickable, start, end, flags)
         }
         textView.text = editable
-        textView.movementMethod = LinkMovementMethod.getInstance()
+        textView.movementMethod = if (linksClickable) {
+            LinkMovementMethod.getInstance()
+        } else {
+            null
+        }
+    }
+
+    /** Scrollable key/value properties dialog with a Copy action (debug info). */
+    fun showPropertiesDialog(context: Context, title: String, lines: List<Pair<String, String>>) {
+        val text = lines.joinToString("\n") { "${it.first}: ${it.second}" }
+        val body = TextView(context).apply {
+            this.text = text
+            setPadding(48, 32, 48, 32)
+            textSize = 13f
+            movementMethod = android.text.method.ScrollingMovementMethod.getInstance()
+        }
+        val scroll = android.widget.ScrollView(context).apply { addView(body) }
+        AlertDialog.Builder(context)
+            .setTitle(title)
+            .setView(scroll)
+            .setPositiveButton("Copy") { _, _ -> copyToClipboard(context, "properties", text) }
+            .setNegativeButton(android.R.string.close, null)
+            .show()
+    }
+
+    /** Serializes a preferences map for backup export (typed envelope). */
+    fun prefsMapToJson(map: Map<String, Any?>): String {
+        val entries = JSONObject()
+        for ((key, value) in map) {
+            val entry = JSONObject()
+            when (value) {
+                is Boolean -> entry.put("t", "b").put("v", value)
+                is Int -> entry.put("t", "i").put("v", value)
+                is Long -> entry.put("t", "l").put("v", value)
+                is Float -> entry.put("t", "f").put("v", value.toDouble())
+                is Set<*> -> entry.put("t", "set").put("v", JSONArray(value.map { it.toString() }))
+                is String -> entry.put("t", "str").put("v", value)
+                else -> continue
+            }
+            entries.put(key, entry)
+        }
+        return JSONObject()
+            .put("format", "redreader-rust-prefs-1")
+            .put("entries", entries)
+            .toString()
+    }
+
+    /** Inverse of [prefsMapToJson]; null when the envelope is not ours. */
+    fun prefsMapFromJson(json: String): Map<String, Any>? {
+        val root = runCatching { JSONObject(json) }.getOrNull() ?: return null
+        if (root.optString("format") != "redreader-rust-prefs-1") return null
+        val entries = root.optJSONObject("entries") ?: return null
+        val out = mutableMapOf<String, Any>()
+        val keys = entries.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            val entry = entries.optJSONObject(key) ?: continue
+            when (entry.optString("t")) {
+                "b" -> out[key] = entry.optBoolean("v")
+                "i" -> out[key] = entry.optInt("v")
+                "l" -> out[key] = entry.optLong("v")
+                "f" -> out[key] = entry.optDouble("v").toFloat()
+                "str" -> out[key] = entry.optString("v")
+                "set" -> {
+                    val arr = entry.optJSONArray("v") ?: continue
+                    out[key] = (0 until arr.length()).map { arr.optString(it) }.toSet()
+                }
+            }
+        }
+        return out
     }
 
     /**
@@ -519,7 +687,7 @@ object UiHelpers {
 
         override fun getDrawable(source: String?): Drawable {
             val targetWidth = targetWidthPx()
-            val maxHeightPx = (UiHelpers.INLINE_IMAGE_MAX_HEIGHT_DP *
+            val maxHeightPx = (Prefs.inlineMediaMaxHeightDp(appContext) *
                 appContext.resources.displayMetrics.density).toInt().coerceAtLeast(1)
             val lineHeight = (16 * appContext.resources.displayMetrics.density)
                 .toInt().coerceAtLeast(1)
@@ -590,7 +758,7 @@ object UiHelpers {
                     )
                     (drawable as? AnimatedImageDrawable)?.let {
                         it.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
-                        it.start()
+                        if (Prefs.inlineMediaAutoplay(appContext)) it.start()
                     }
                     if (drawable.intrinsicWidth > 0 && drawable.intrinsicHeight > 0) {
                         return drawable
@@ -646,6 +814,18 @@ abstract class BaseActivity : AppCompatActivity() {
         // Canonical AppCompat position: after super.onCreate, before
         // setContentView in subclasses.
         setTheme(Prefs.themeRes(this))
+        Prefs.init(this)
+        if (Prefs.keepScreenAwake(this)) {
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        if (Prefs.blockScreenshots(this)) {
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        }
+        requestedOrientation = when (Prefs.screenOrientation(this)) {
+            "portrait" -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            "landscape" -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+            else -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
     }
 
     /**

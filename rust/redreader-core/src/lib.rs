@@ -96,6 +96,18 @@ pub fn dispatch(method: &str, args: &Value) -> Result<Value, String> {
                 .map_err(|e| format!("invalid subreddit JSON: {e}"))?;
             Ok(models::parse_subreddit_about(&root))
         }
+        "reddit.parse_subreddit_list" => {
+            let text = arg_str(args, "json")?;
+            let root: Value = serde_json::from_str(&text)
+                .map_err(|e| format!("invalid subreddit list JSON: {e}"))?;
+            Ok(models::parse_subreddit_list(&root))
+        }
+        "reddit.parse_multireddits" => {
+            let text = arg_str(args, "json")?;
+            let root: Value = serde_json::from_str(&text)
+                .map_err(|e| format!("invalid multireddits JSON: {e}"))?;
+            Ok(models::parse_multireddits(&root))
+        }
         "reddit.parse_user_about" => {
             let text = arg_str(args, "json")?;
             let root: Value = serde_json::from_str(&text)
@@ -193,20 +205,53 @@ pub fn dispatch(method: &str, args: &Value) -> Result<Value, String> {
                 &args.get("authorFlairText").and_then(|v| v.as_str()).unwrap_or("")
             )
         })),
-        "format.comment_header" => Ok(json!({
-            "text": timefmt::comment_header(
-                &arg_str(args, "author")?,
-                &args.get("postAuthor").and_then(|v| v.as_str()).unwrap_or(""),
-                &args.get("authorFlairText").and_then(|v| v.as_str()).unwrap_or(""),
-                &arg_str(args, "scoreText")?,
-                &arg_str(args, "timeAgo")?,
-                args.get("edited").and_then(|v| v.as_bool()).unwrap_or(false),
-                args.get("stickied").and_then(|v| v.as_bool()).unwrap_or(false),
-                &args.get("distinguished").and_then(|v| v.as_str()).unwrap_or(""),
-                args.get("newMsg").and_then(|v| v.as_bool()).unwrap_or(false),
-                args.get("collapsed").and_then(|v| v.as_bool()).unwrap_or(false)
-            )
-        })),
+        "format.comment_header" => {
+            let author = arg_str(args, "author")?;
+            let post_author = args.get("postAuthor").and_then(|v| v.as_str()).unwrap_or("");
+            let flair = args.get("authorFlairText").and_then(|v| v.as_str()).unwrap_or("");
+            let score_text = arg_str(args, "scoreText")?;
+            let time_ago = arg_str(args, "timeAgo")?;
+            let edited = args.get("edited").and_then(|v| v.as_bool()).unwrap_or(false);
+            let stickied = args.get("stickied").and_then(|v| v.as_bool()).unwrap_or(false);
+            let distinguished = args.get("distinguished").and_then(|v| v.as_str()).unwrap_or("");
+            let new_msg = args.get("newMsg").and_then(|v| v.as_bool()).unwrap_or(false);
+            let collapsed = args.get("collapsed").and_then(|v| v.as_bool()).unwrap_or(false);
+            let text = match args.get("headerItems").and_then(|v| v.as_array()) {
+                Some(arr) => {
+                    let items: Vec<String> = arr
+                        .iter()
+                        .filter_map(|x| x.as_str().map(|s| s.to_string()))
+                        .collect();
+                    timefmt::comment_header_items(
+                        &author,
+                        post_author,
+                        flair,
+                        &score_text,
+                        &time_ago,
+                        edited,
+                        stickied,
+                        distinguished,
+                        new_msg,
+                        collapsed,
+                        args.get("subreddit").and_then(|v| v.as_str()).unwrap_or(""),
+                        &items,
+                    )
+                }
+                None => timefmt::comment_header(
+                    &author,
+                    post_author,
+                    flair,
+                    &score_text,
+                    &time_ago,
+                    edited,
+                    stickied,
+                    distinguished,
+                    new_msg,
+                    collapsed,
+                ),
+            };
+            Ok(json!({ "text": text }))
+        }
 
         // --- Filtering ---
         "filter.posts" => {
@@ -268,6 +313,14 @@ pub fn dispatch(method: &str, args: &Value) -> Result<Value, String> {
             args.get("undo").and_then(|v| v.as_bool()).unwrap_or(false),
         )),
         "api.hide" => Ok(api::hide(&arg_str(args, "fullname")?)),
+        "api.report" => Ok(api::report(
+            &arg_str(args, "fullname")?,
+            args.get("reason").and_then(|v| v.as_str()).unwrap_or(""),
+        )),
+        "api.block_user" => Ok(api::block_user(
+            &arg_str(args, "fullname")?,
+            args.get("blocked").and_then(|v| v.as_bool()).unwrap_or(true),
+        )),
         "api.subscribe" => Ok(api::subscribe(
             &arg_str(args, "sr")?,
             args.get("subscribe").and_then(|v| v.as_bool()).unwrap_or(false),
@@ -314,6 +367,12 @@ pub fn dispatch(method: &str, args: &Value) -> Result<Value, String> {
         })),
         "api.user_about_path" => Ok(json!({
             "path": api::user_about_path(&arg_str(args, "username")?)
+        })),
+        "api.subscribed_path" => Ok(json!({
+            "path": api::subscribed_subreddits_path()
+        })),
+        "api.multis_path" => Ok(json!({
+            "path": api::multireddits_path(&arg_str(args, "username")?)
         })),
         "api.retry_decision" => Ok(json!({
             "action": api::retry_decision(
@@ -569,12 +628,38 @@ pub fn dispatch(method: &str, args: &Value) -> Result<Value, String> {
             let now = arg_f64_default(args, "nowUtc", created);
             let score = arg_i64_default(args, "score", 0);
             let num_comments = arg_i64_default(args, "numComments", 0);
-            Ok(json!({
-                "thumbUrl": thumb_url,
-                "thumbWidth": thumb_w,
-                "thumbHeight": thumb_h,
-                "height": util::thumb_height(arg_i64_default(args, "thumbWidthPx", 0), thumb_w, thumb_h),
-                "subtitle": timefmt::post_subtitle(
+            let score_text = timefmt::score_format(score);
+            let comments_text = timefmt::score_format(num_comments);
+            let subtitle_items: Option<Vec<String>> = args.get("subtitleItems").and_then(|v| {
+                v.as_array().map(|arr| {
+                    arr.iter()
+                        .filter_map(|x| x.as_str().map(|s| s.to_string()))
+                        .collect()
+                })
+            });
+            let subtitle = match &subtitle_items {
+                Some(items) => timefmt::post_subtitle_items(
+                    args.get("author").and_then(|v| v.as_str()).unwrap_or(""),
+                    args.get("subreddit").and_then(|v| v.as_str()).unwrap_or(""),
+                    &timefmt::time_ago_short(created, now),
+                    args.get("domain").and_then(|v| v.as_str()).unwrap_or(""),
+                    args.get("isSelf").and_then(|v| v.as_bool()).unwrap_or(false),
+                    args.get("stickied").and_then(|v| v.as_bool()).unwrap_or(false),
+                    args.get("over18").and_then(|v| v.as_bool()).unwrap_or(false),
+                    args.get("spoiler").and_then(|v| v.as_bool()).unwrap_or(false),
+                    args.get("archived").and_then(|v| v.as_bool()).unwrap_or(false),
+                    args.get("saved").and_then(|v| v.as_bool()).unwrap_or(false),
+                    args.get("hidden").and_then(|v| v.as_bool()).unwrap_or(false),
+                    args.get("distinguished").and_then(|v| v.as_str()).unwrap_or(""),
+                    args.get("authorFlairText").and_then(|v| v.as_str()).unwrap_or(""),
+                    &score_text,
+                    &comments_text,
+                    arg_f64_default(args, "upvoteRatio", 0.0),
+                    arg_i64_default(args, "gilded", 0),
+                    args.get("crosspostParent").and_then(|v| v.as_str()).unwrap_or(""),
+                    items,
+                ),
+                None => timefmt::post_subtitle(
                     &args.get("author").and_then(|v| v.as_str()).unwrap_or(""),
                     &args.get("subreddit").and_then(|v| v.as_str()).unwrap_or(""),
                     &timefmt::time_ago_short(created, now),
@@ -589,8 +674,15 @@ pub fn dispatch(method: &str, args: &Value) -> Result<Value, String> {
                     &args.get("distinguished").and_then(|v| v.as_str()).unwrap_or(""),
                     &args.get("authorFlairText").and_then(|v| v.as_str()).unwrap_or("")
                 ),
-                "scoreText": timefmt::score_format(score),
-                "commentsText": timefmt::score_format(num_comments),
+            };
+            Ok(json!({
+                "thumbUrl": thumb_url,
+                "thumbWidth": thumb_w,
+                "thumbHeight": thumb_h,
+                "height": util::thumb_height(arg_i64_default(args, "thumbWidthPx", 0), thumb_w, thumb_h),
+                "subtitle": subtitle,
+                "scoreText": score_text,
+                "commentsText": comments_text,
             }))
         }
         "ui.toolbar_action" => {

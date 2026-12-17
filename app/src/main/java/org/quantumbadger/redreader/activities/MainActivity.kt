@@ -229,6 +229,10 @@ class MainActivity : ListingActivity() {
     override fun onListingMenu(menu: Menu) {
         val feed = menu.addSubMenu(0, MENU_FEED, 2, "Feed")
         addFeedItems(feed)
+        menu.add(0, MENU_SUBSCRIBED, 3, "Subscribed subreddits…")
+            .isVisible = AccountManager.isLoggedIn()
+        menu.add(0, MENU_MULTIS, 3, "My multireddits…")
+            .isVisible = AccountManager.isLoggedIn()
         menu.add(0, MENU_SEARCH_POSTS, 3, "Search posts…")
         menu.add(0, MENU_SAVED, 4, "Saved posts")
         menu.add(0, MENU_INBOX, 5, "Inbox").isVisible = AccountManager.isLoggedIn()
@@ -257,6 +261,8 @@ class MainActivity : ListingActivity() {
                 if (entry != null) switchFeed("combination", entry.subreddits)
                 true
             }
+            MENU_SUBSCRIBED -> { showSubscribedDialog(); true }
+            MENU_MULTIS -> { showMultisDialog(); true }
             MENU_SEARCH_POSTS -> { showSearchPostsDialog(); true }
             MENU_SAVED -> {
                 if (AccountManager.isLoggedIn()) {
@@ -463,16 +469,93 @@ class MainActivity : ListingActivity() {
             .show()
     }
 
+    private fun showSubscribedDialog() {
+        if (!AccountManager.isLoggedIn()) {
+            UiHelpers.toast(this, "Log in to see subscribed subreddits")
+            return
+        }
+        UiHelpers.toast(this, "Loading subscribed subreddits…")
+        apiCall(
+            block = { RedditApi.fetchSubscribedSubreddits(this) },
+            ui = { subs ->
+                if (subs.isEmpty()) {
+                    UiHelpers.toast(this, "No subscribed subreddits found")
+                } else {
+                    val labels = subs.map { "r/${it.displayName}" }.toTypedArray()
+                    AlertDialog.Builder(this)
+                        .setTitle("Subscribed subreddits")
+                        .setItems(labels) { _, which ->
+                            switchFeed("subreddit", subs[which].displayName)
+                        }
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .show()
+                }
+            },
+            onError = { e -> UiHelpers.toast(this, e.message ?: "Failed to load") }
+        )
+    }
+
+    private fun showMultisDialog() {
+        val username = Prefs.username
+        if (username.isNullOrEmpty()) {
+            UiHelpers.toast(this, "Log in to see your multireddits")
+            return
+        }
+        if (!AccountManager.isLoggedIn()) {
+            UiHelpers.toast(this, "Log in to see your multireddits")
+            return
+        }
+        UiHelpers.toast(this, "Loading your multireddits…")
+        apiCall(
+            block = { RedditApi.fetchMultireddits(this, username) },
+            ui = { multis ->
+                if (multis.isEmpty()) {
+                    UiHelpers.toast(this, "No multireddits found")
+                } else {
+                    val labels = multis.map { it.name }.toTypedArray()
+                    AlertDialog.Builder(this)
+                        .setTitle("My multireddits")
+                        .setItems(labels) { _, which ->
+                            val multi = multis[which]
+                            val multiName = multi.path.substringAfterLast('/')
+                                .ifEmpty { multi.name }
+                            startActivity(
+                                PostListingActivity.multiredditIntent(
+                                    this, username, multiName,
+                                    Prefs.multiPostSort(this).first
+                                )
+                            )
+                        }
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .show()
+                }
+            },
+            onError = { e -> UiHelpers.toast(this, e.message ?: "Failed to load") }
+        )
+    }
+
     private fun showSearchPostsDialog() {
         val input = EditText(this).apply { hint = "Search query" }
+        val scopeInput = EditText(this).apply { hint = "In subreddit (optional)" }
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(48, 24, 48, 0)
+            addView(input)
+            addView(scopeInput)
+        }
         AlertDialog.Builder(this)
             .setTitle("Search posts")
-            .setView(input)
+            .setView(layout)
             .setPositiveButton("Search") { _, _ ->
                 val query = input.text.toString().trim()
+                val scope = scopeInput.text.toString().trim()
+                    .removePrefix("r/").removePrefix("/")
+                    .substringBefore("/").trim()
                 if (query.isNotEmpty()) {
                     startActivity(
-                        PostListingActivity.searchIntent(this, query, null, "relevance")
+                        PostListingActivity.searchIntent(
+                            this, query, scope.ifEmpty { null }, "relevance"
+                        )
                     )
                 }
             }
@@ -574,6 +657,8 @@ class MainActivity : ListingActivity() {
         private const val FEED_FAVOURITES = 6005
         private const val FEED_CUSTOM_BASE = 6100
         private const val FEED_CUSTOM_MANAGE = 6999
+        private const val MENU_SUBSCRIBED = 2010
+        private const val MENU_MULTIS = 2011
         private const val MENU_SEARCH_POSTS = 2002
         private const val MENU_SAVED = 2003
         private const val MENU_INBOX = 2004

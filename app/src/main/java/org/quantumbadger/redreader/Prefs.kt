@@ -211,6 +211,259 @@ object Prefs {
         get() = prefs.getBoolean(KEY_NOTIFICATIONS, true)
         set(value) = prefs.edit().putBoolean(KEY_NOTIFICATIONS, value).apply()
 
+    // --- preference wiring for the copied Settings screens -----------------
+    // Fallbacks preserve the port's current behaviour when a key was never
+    // set; once the user changes the setting, the stored value wins.
+
+    private fun boolPref(context: Context, res: Int, fallback: Boolean): Boolean =
+        runCatching { prefs.getBoolean(context.getString(res), fallback) }.getOrDefault(fallback)
+
+    private fun stringPref(context: Context, res: Int, fallback: String): String =
+        runCatching { prefs.getString(context.getString(res), fallback) }
+            .getOrNull() ?: fallback
+
+    private fun stringSetPref(context: Context, res: Int): Set<String>? =
+        runCatching { prefs.getStringSet(context.getString(res), null) }.getOrNull()
+
+    fun notificationsEnabled(context: Context): Boolean =
+        boolPref(context, R.string.pref_behaviour_notifications_key, true)
+
+    fun keepScreenAwake(context: Context): Boolean =
+        boolPref(context, R.string.pref_behaviour_keep_screen_awake_key, false)
+
+    fun blockScreenshots(context: Context): Boolean =
+        boolPref(context, R.string.pref_behaviour_block_screenshots_key, false)
+
+    fun screenOrientation(context: Context): String =
+        stringPref(context, R.string.pref_behaviour_screenorientation_key, "auto")
+
+    fun swipeRefreshEnabled(context: Context): Boolean =
+        boolPref(context, R.string.pref_behaviour_enable_swipe_refresh_key, true)
+
+    /** link | comments | title_comments (absent keeps the port's tap=user comments). */
+    fun postTapAction(context: Context): String =
+        stringPref(context, R.string.pref_behaviour_post_tap_action_key, "comments")
+
+    fun selfPostTapAction(context: Context): String =
+        stringPref(context, R.string.pref_behaviour_self_post_tap_actions_key, "collapse")
+
+    fun commentTapAction(context: Context): String =
+        stringPref(context, R.string.pref_behaviour_actions_comment_tap_key, "collapse")
+
+    fun commentLongClickAction(context: Context): String =
+        stringPref(context, R.string.pref_behaviour_actions_comment_longclick_key, "action_menu")
+
+    fun markReadOnScroll(context: Context): Boolean =
+        boolPref(context, R.string.pref_behaviour_mark_posts_as_read_on_scroll_key, false)
+
+    fun hideFewComments(context: Context): Boolean =
+        boolPref(context, R.string.pref_behaviour_hide_few_comments_key, false)
+
+    fun commentMinScore(context: Context): Int =
+        stringPref(context, R.string.pref_behaviour_comment_min_key, "-4").trim().toIntOrNull() ?: -4
+
+    fun collapseBotComments(context: Context): Boolean =
+        boolPref(context, R.string.pref_behaviour_collapse_bot_comments_key, false)
+
+    fun collapseStickyMode(context: Context): String =
+        stringPref(context, R.string.pref_behaviour_collapse_sticky_comments_key, "only_bots")
+
+    fun collapseReactionGifs(context: Context): Boolean =
+        boolPref(context, R.string.pref_behaviour_collapse_reaction_gifs_key, false)
+
+    fun reactionGifDomains(context: Context): List<String> {
+        val raw = stringPref(
+            context, R.string.pref_behaviour_reaction_gif_domains_key,
+            "giphy.com, gph.is, tenor.com"
+        )
+        return raw.split(Regex("[,\\s]+")).map { it.trim().lowercase() }.filter { it.isNotEmpty() }
+            .ifEmpty { listOf("giphy.com", "gph.is", "tenor.com") }
+    }
+
+    private fun filterTerms(context: Context, res: Int): List<String> =
+        stringPref(context, res, "").split(Regex("[,\\s]+"))
+            .map { it.trim().lowercase() }.filter { it.isNotEmpty() }
+
+    fun keywordFilterTerms(context: Context): List<String> =
+        filterTerms(context, R.string.pref_behaviour_keyword_filter_key)
+
+    fun domainFilterTerms(context: Context): List<String> =
+        filterTerms(context, R.string.pref_behaviour_domain_filter_key)
+
+    fun sharingDomain(context: Context): String =
+        stringPref(context, R.string.pref_behaviour_sharing_domain_key, "standard_reddit")
+
+    fun sharingIncludeDesc(context: Context): Boolean =
+        boolPref(context, R.string.pref_behaviour_sharing_include_desc_key, false)
+
+    fun useInternalBrowser(context: Context): Boolean =
+        boolPref(context, R.string.pref_behaviour_useinternalbrowser_key, false)
+
+    fun useCustomTabs(context: Context): Boolean =
+        boolPref(context, R.string.pref_behaviour_usecustomtabs_key, false)
+
+    fun userPostSort(context: Context): Pair<String, String> = splitSort(
+        stringPref(context, R.string.pref_behaviour_user_postsort_key, "new")
+    )
+
+    fun multiPostSort(context: Context): Pair<String, String> = splitSort(
+        stringPref(context, R.string.pref_behaviour_multi_postsort_key, "hot")
+    )
+
+    fun hideCommentsFromBlockedUsers(context: Context): Boolean =
+        boolPref(context, R.string.pref_appearance_hide_comments_from_blocked_users_key, true)
+
+    fun highlightOwnUsername(context: Context): Boolean =
+        boolPref(context, R.string.pref_appearance_highlight_own_username_key, true)
+
+    fun indentLinesEnabled(context: Context): Boolean =
+        boolPref(context, R.string.pref_appearance_indentlines_key, true)
+
+    fun indentLinesColorful(context: Context): Boolean =
+        boolPref(context, R.string.pref_appearance_indentlines_colorful_key, true)
+
+    fun lineSpacing(context: Context): Float =
+        stringPref(context, R.string.pref_appearance_linespacing_global_key, "1")
+            .trim().toFloatOrNull() ?: 1f
+
+    fun linkTextClickable(context: Context): Boolean =
+        boolPref(context, R.string.pref_appearance_link_text_clickable_key, true)
+
+    fun hideToolbarOnScroll(context: Context): Boolean =
+        boolPref(context, R.string.pref_appearance_hide_toolbar_on_scroll_key, true)
+
+    fun commentsFloatingToolbar(context: Context): Boolean =
+        boolPref(context, R.string.pref_appearance_comments_show_floating_toolbar_key, true)
+
+    fun imageViewerFloatingToolbar(context: Context): Boolean =
+        boolPref(context, R.string.pref_appearance_image_viewer_show_floating_toolbar_key, true)
+
+    fun showCommentsButton(context: Context): Boolean =
+        boolPref(context, R.string.pref_appearance_post_show_comments_button_key, true)
+
+    fun thumbnailsNsfwShow(context: Context): Boolean =
+        boolPref(context, R.string.pref_appearance_thumbnails_nsfw_show_key, false)
+
+    fun thumbnailsSpoilerShow(context: Context): Boolean =
+        boolPref(context, R.string.pref_appearance_thumbnails_spoiler_show_key, false)
+
+    /** always | wifionly | never (absent keeps thumbnails on, as today). */
+    fun thumbnailsShowListMode(context: Context): String =
+        stringPref(context, R.string.pref_appearance_thumbnails_show_list_key, "always")
+
+    fun subtitleItems(context: Context): List<String>? =
+        stringSetPref(context, R.string.pref_appearance_post_subtitle_items_key)?.toList()
+
+    fun commentHeaderItems(context: Context): List<String>? =
+        stringSetPref(context, R.string.pref_appearance_comment_header_items_key)?.toList()
+
+    fun cacheMaxAgeListingMs(context: Context): Long =
+        (stringPref(context, R.string.pref_cache_maxage_listing_key, "").trim().toLongOrNull()
+            ?: 1L) * 3_600_000L
+
+    fun cacheMaxAgeImageMs(context: Context): Long =
+        (stringPref(context, R.string.pref_cache_maxage_image_key, "").trim().toLongOrNull()
+            ?: 720L) * 3_600_000L
+
+    fun cacheMaxAgeEntryMs(context: Context): Long =
+        (stringPref(context, R.string.pref_cache_maxage_entry_key, "").trim().toLongOrNull()
+            ?: 720L) * 3_600_000L
+
+    /** always | wifionly | never (original default: wifionly). */
+    fun precacheImagesMode(context: Context): String =
+        stringPref(context, R.string.pref_cache_precache_images_list_key, "wifionly")
+
+    /** Thumbnail load-size multiplier from the stored dp value (64 = 1x). */
+    fun thumbnailSizeRatio(context: Context): Float {
+        val dp = stringPref(context, R.string.pref_images_thumbnail_size_key, "64")
+            .trim().toFloatOrNull() ?: 64f
+        return (dp / 64f).coerceIn(0.25f, 4f)
+    }
+
+    fun highResThumbnailsMode(context: Context): String =
+        stringPref(context, R.string.pref_images_high_res_thumbnails_key, "never")
+
+    /** always | wifionly | never (absent keeps inline media on, as today). */
+    fun inlineCommentMediaMode(context: Context): String =
+        stringPref(context, R.string.pref_images_inline_comment_media_key, "always")
+
+    fun inlineMediaMaxHeightDp(context: Context): Int {
+        val raw = stringPref(
+            context, R.string.pref_images_inline_comment_media_max_height_key, ""
+        ).trim().lowercase()
+        return when {
+            raw == "none" -> 10000
+            raw == "custom" -> stringPref(
+                context, R.string.pref_images_inline_comment_media_max_height_custom_key, "240"
+            ).trim().toIntOrNull() ?: 240
+            else -> raw.toIntOrNull() ?: 240
+        }
+    }
+
+    fun inlineMediaAutoplay(context: Context): Boolean =
+        boolPref(context, R.string.pref_images_inline_media_autoplay_key, true)
+
+    fun videoAutoplay(context: Context): Boolean =
+        boolPref(context, R.string.pref_behaviour_video_autoplay_key, true)
+
+    fun videoLoop(context: Context): Boolean =
+        boolPref(context, R.string.pref_behaviour_video_loop_key, true)
+
+    fun videoMuteDefault(context: Context): Boolean =
+        boolPref(context, R.string.pref_behaviour_video_mute_default_key, true)
+
+    fun videoPlaybackControls(context: Context): Boolean =
+        boolPref(context, R.string.pref_behaviour_video_playback_controls_key, true)
+
+    fun aspectRatioIndicator(context: Context): Boolean =
+        boolPref(context, R.string.pref_appearance_show_aspect_ratio_indicator_key, false)
+
+    fun minCommentHeightDp(context: Context): Int =
+        stringPref(context, R.string.pref_accessibility_min_comment_height_key, "0")
+            .trim().toIntOrNull() ?: 0
+
+    fun isWifi(context: Context): Boolean {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE)
+            as? android.net.ConnectivityManager ?: return false
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
+        return caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)
+    }
+
+    /** Whether a stored always|wifionly|never mode currently allows the work. */
+    fun modeAllowsNow(context: Context, mode: String): Boolean = when (mode) {
+        "always" -> true
+        "wifionly" -> isWifi(context)
+        else -> false
+    }
+
+    // --- blocked users / subreddits (local mirror; API best-effort) ----------
+
+    private const val KEY_BLOCKED_USERS = "rr_rust_blocked_users"
+    private const val KEY_BLOCKED_SUBS = "rr_rust_blocked_subreddits"
+
+    fun blockedUsers(): Set<String> =
+        parseIdList(prefs.getString(KEY_BLOCKED_USERS, "") ?: "", filterEmpty = true).toSet()
+
+    fun setBlockedUser(username: String, blocked: Boolean) {
+        val next = blockedUsers().toMutableSet()
+        if (blocked) next.add(username) else next.remove(username)
+        prefs.edit().putString(KEY_BLOCKED_USERS, serializeIdList(next.toList())).apply()
+    }
+
+    fun blockedSubreddits(): Set<String> =
+        parseIdList(prefs.getString(KEY_BLOCKED_SUBS, "") ?: "", filterEmpty = true).toSet()
+
+    fun setBlockedSubreddit(subreddit: String, blocked: Boolean) {
+        val next = blockedSubreddits().toMutableSet()
+        if (blocked) next.add(subreddit) else next.remove(subreddit)
+        prefs.edit().putString(KEY_BLOCKED_SUBS, serializeIdList(next.toList())).apply()
+    }
+
+    fun markPostUnread(id: String) {
+        val next = readPostIds().filter { it != id }
+        prefs.edit().putString(KEY_READ_POSTS, serializeIdList(next)).apply()
+    }
+
     // --- favourites / hidden / read (local state) ---
 
     fun favouriteSubreddits(): MutableList<String> {

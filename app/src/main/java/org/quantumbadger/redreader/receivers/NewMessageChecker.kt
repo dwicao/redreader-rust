@@ -80,6 +80,8 @@ class NewMessageChecker : BroadcastReceiver() {
         private const val INTERVAL_MS = 60L * 60L * 1000L
 
         fun schedule(context: Context) {
+            org.quantumbadger.redreader.Prefs.init(context)
+            if (!org.quantumbadger.redreader.Prefs.notificationsEnabled(context)) return
             val alarm = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
             val intent = Intent(context, NewMessageChecker::class.java)
             val pending = PendingIntent.getBroadcast(

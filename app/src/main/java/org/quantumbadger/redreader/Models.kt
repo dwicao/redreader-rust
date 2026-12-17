@@ -78,7 +78,9 @@ data class RustPost(
     /** HD source computed by the Rust core at parse time (see util.full_image_url). */
     val fullImageUrl: String = "",
     /** Plain-text selftext precomputed by the Rust core at parse time. */
-    val selftextPlain: String = ""
+    val selftextPlain: String = "",
+    val crosspostParent: String = "",
+    val gilded: Int = 0
 ) {
     val isGallery: Boolean get() = galleryItems.isNotEmpty()
 
@@ -158,6 +160,8 @@ data class RustPost(
             .put("distinguished", distinguished)
             .put("suggestedSort", suggestedSort)
             .put("removedByCategory", removedByCategory)
+            .put("crosspostParent", crosspostParent)
+            .put("gilded", gilded)
             .put("isRead", isRead)
     }
 
@@ -229,6 +233,8 @@ data class RustPost(
                 distinguished = o.optString("distinguished"),
                 suggestedSort = o.optString("suggestedSort"),
                 removedByCategory = o.optString("removedByCategory"),
+                crosspostParent = o.optString("crosspostParent"),
+                gilded = o.optInt("gilded", 0),
                 isRead = o.optBoolean("isRead", false)
             )
         }

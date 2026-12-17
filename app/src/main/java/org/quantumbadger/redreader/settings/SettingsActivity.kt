@@ -1,8 +1,14 @@
 package org.quantumbadger.redreader.settings
 
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.widget.FrameLayout
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
+import androidx.core.app.NotificationCompat
 import androidx.preference.ListPreference
 import androidx.preference.MultiSelectListPreference
 import androidx.preference.Preference
@@ -201,7 +207,144 @@ class SettingsActivity : BaseActivity() {
                     // EditTextPreference dialog handles editing; nothing else needed.
                     false
                 }
+                ctx.getString(R.string.pref_behaviour_manage_blocked_subreddits_key) -> {
+                    showBlockedList(users = false)
+                    true
+                }
+                ctx.getString(R.string.pref_developer_test_notification_key) -> {
+                    showTestNotification()
+                    true
+                }
+                ctx.getString(R.string.pref_item_backup_preferences_key) -> {
+                    backupLauncher.launch("redreader-prefs-backup.json")
+                    true
+                }
+                ctx.getString(R.string.pref_item_restore_preferences_key) -> {
+                    restoreLauncher.launch(arrayOf("application/json", "text/plain"))
+                    true
+                }
                 else -> false
+            }
+        }
+
+        // --- blocked management / test notification / backup-restore ---------
+
+        private fun showBlockedList(users: Boolean) {
+            val ctx = requireContext()
+            val entries = if (users) {
+                Prefs.blockedUsers().sorted().map { "u/$it" }
+            } else {
+                Prefs.blockedSubreddits().sorted().map { "r/$it" }
+            }
+            val title = if (users) "Blocked users" else "Blocked subreddits"
+            if (entries.isEmpty()) {
+                AlertDialog.Builder(ctx)
+                    .setTitle(title)
+                    .setMessage("Nothing blocked. Use Block from a post/comment menu.")
+                    .setNeutralButton("Blocked subreddits") { _, _ ->
+                        if (users) showBlockedList(users = false)
+                    }
+                    .setPositiveButton(android.R.string.ok, null)
+                    .show()
+                return
+            }
+            AlertDialog.Builder(ctx)
+                .setTitle(title)
+                .setItems(entries.toTypedArray()) { _, which ->
+                    val entry = entries[which]
+                    if (users) {
+                        Prefs.setBlockedUser(entry.removePrefix("u/"), false)
+                    } else {
+                        Prefs.setBlockedSubreddit(entry.removePrefix("r/"), false)
+                    }
+                    UiHelpers.toast(ctx, "Unblocked $entry")
+                    showBlockedList(users)
+                }
+                .setNeutralButton(if (users) "Blocked subreddits" else "Blocked users") { _, _ ->
+                    showBlockedList(users = !users)
+                }
+                .setNegativeButton(android.R.string.cancel, null)
+                .show()
+        }
+
+        private fun showTestNotification() {
+            val ctx = requireContext()
+            val manager = ctx.getSystemService(NotificationManager::class.java)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                manager?.createNotificationChannel(
+                    NotificationChannel(
+                        "rr_rust_messages", "Messages",
+                        NotificationManager.IMPORTANCE_DEFAULT
+                    )
+                )
+            }
+            val notification = NotificationCompat.Builder(ctx, "rr_rust_messages")
+                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setContentTitle("Test notification")
+                .setContentText("RedReader Rust notifications are working.")
+                .setAutoCancel(true)
+                .build()
+            manager?.notify(9999, notification)
+            UiHelpers.toast(ctx, "Test notification sent")
+        }
+
+        private val backupLauncher = registerForActivityResult(
+            ActivityResultContracts.CreateDocument("application/json")
+        ) { uri ->
+            val ctx = requireContext()
+            if (uri == null) return@registerForActivityResult
+            runCatching {
+                val sensitive = setOf(
+                    "rr_rust_access_token", "rr_rust_refresh_token",
+                    "rr_rust_token_expiry", "rr_rust_device_id"
+                )
+                val map = Prefs.prefs.all.filterKeys { it !in sensitive }
+                val json = UiHelpers.prefsMapToJson(map)
+                ctx.contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(json.toByteArray(Charsets.UTF_8))
+                } ?: error("no output stream")
+                UiHelpers.toast(ctx, "Preferences backed up")
+            }.onFailure { e ->
+                UiHelpers.toast(ctx, "Backup failed: ${e.message}")
+            }
+        }
+
+        private val restoreLauncher = registerForActivityResult(
+            ActivityResultContracts.OpenDocument()
+        ) { uri ->
+            val ctx = requireContext()
+            if (uri == null) return@registerForActivityResult
+            runCatching {
+                val text = ctx.contentResolver.openInputStream(uri)?.use { input ->
+                    input.readBytes().toString(Charsets.UTF_8)
+                } ?: error("no input stream")
+                val map = UiHelpers.prefsMapFromJson(text)
+                    ?: error("not a RedReader Rust prefs backup")
+                val sensitive = setOf(
+                    "rr_rust_access_token", "rr_rust_refresh_token",
+                    "rr_rust_token_expiry", "rr_rust_device_id"
+                )
+                val editor = Prefs.prefs.edit()
+                var count = 0
+                for ((key, value) in map) {
+                    if (key in sensitive) continue
+                    when (value) {
+                        is Boolean -> editor.putBoolean(key, value)
+                        is Int -> editor.putInt(key, value)
+                        is Long -> editor.putLong(key, value)
+                        is Float -> editor.putFloat(key, value)
+                        is String -> editor.putString(key, value)
+                        is Set<*> -> editor.putStringSet(
+                            key, value.map { it.toString() }.toSet()
+                        )
+                        else -> continue
+                    }
+                    count++
+                }
+                editor.apply()
+                UiHelpers.toast(ctx, "Restored $count preferences (restart app)")
+            }.onFailure { e ->
+                UiHelpers.toast(ctx, "Restore failed: ${e.message}")
             }
         }
     }

@@ -38,6 +38,7 @@ class CommentAdapter(private val callbacks: Callbacks) :
         fun onHeaderImage(post: RustPost)
         fun onCommentMenu(comment: RustComment, anchor: View)
         fun onCommentMediaMenu(url: String, anchor: View)
+        fun onCollapseThread(comment: RustComment)
         fun onAuthorClick(author: String)
         fun onMoreClick(more: RustMore, position: Int)
     }
@@ -81,6 +82,26 @@ class CommentAdapter(private val callbacks: Callbacks) :
     private var secondaryColor = Color.GRAY
     private var accentColor = Color.BLUE
     private var newMsgColor = COLOR_NEW_DAY
+    // Wired preference snapshot (blocked/filter/appearance) for rebuild+bind.
+    private var blockedUsers: Set<String> = emptySet()
+    private var hideBlockedUsers = true
+    private var highlightOwn = true
+    private var indentEnabled = true
+    private var indentColorful = true
+    private var lineSpacing = 1f
+    private var minCommentHeightDp = 0
+    private var collapseBots = false
+    private var collapseStickyMode = "only_bots"
+    private var collapseReaction = false
+    private var reactionDomains: List<String> = emptyList()
+    private var hideFew = false
+    private var commentMinScore = -4
+    private var commentTapAction = "collapse"
+    private var commentLongClickAction = "action_menu"
+    private var headerItems: List<String>? = null
+
+    /** Comments the user expanded/collapsed by hand (auto-collapse respects these). */
+    private val manualToggles = mutableSetOf<String>()
 
     /** Re-read prefs/theme; returns true when a value actually changed. */
     fun refreshPrefs(context: Context): Boolean {
@@ -95,10 +116,34 @@ class CommentAdapter(private val callbacks: Callbacks) :
         val newSecondary = UiHelpers.resolveThemeColor(context, android.R.attr.textColorSecondary)
         val newAccent = UiHelpers.resolveThemeColor(context, androidx.appcompat.R.attr.colorAccent)
         val newNewMsg = if (night) COLOR_NEW_NIGHT else COLOR_NEW_DAY
+        val newBlocked = Prefs.blockedUsers()
+        val newHideBlocked = Prefs.hideCommentsFromBlockedUsers(context)
+        val newHighlightOwn = Prefs.highlightOwnUsername(context)
+        val newIndent = Prefs.indentLinesEnabled(context)
+        val newColorful = Prefs.indentLinesColorful(context)
+        val newSpacing = Prefs.lineSpacing(context)
+        val newMinHeight = Prefs.minCommentHeightDp(context)
+        val newCollapseBots = Prefs.collapseBotComments(context)
+        val newStickyMode = Prefs.collapseStickyMode(context)
+        val newCollapseReaction = Prefs.collapseReactionGifs(context)
+        val newReactionDomains = Prefs.reactionGifDomains(context)
+        val newHideFew = Prefs.hideFewComments(context)
+        val newMinScore = Prefs.commentMinScore(context)
+        val newTapAction = Prefs.commentTapAction(context)
+        val newLongClickAction = Prefs.commentLongClickAction(context)
+        val newHeaderItems = Prefs.commentHeaderItems(context)
         val changed = prefsReady && (newHeaderTitle != headerTitleScale || newHeaderSub != headerSubScale ||
             newBody != bodyScale || newLinks != linksScale || newCommentHeader != commentHeaderScale ||
             newPrimary != primaryColor || newSecondary != secondaryColor ||
-            newAccent != accentColor || newNewMsg != newMsgColor)
+            newAccent != accentColor || newNewMsg != newMsgColor ||
+            newBlocked != blockedUsers || newHideBlocked != hideBlockedUsers ||
+            newHighlightOwn != highlightOwn || newIndent != indentEnabled ||
+            newColorful != indentColorful || newSpacing != lineSpacing ||
+            newMinHeight != minCommentHeightDp || newCollapseBots != collapseBots ||
+            newStickyMode != collapseStickyMode || newCollapseReaction != collapseReaction ||
+            newReactionDomains != reactionDomains || newHideFew != hideFew ||
+            newMinScore != commentMinScore || newTapAction != commentTapAction ||
+            newLongClickAction != commentLongClickAction || newHeaderItems != headerItems)
         headerTitleScale = newHeaderTitle
         headerSubScale = newHeaderSub
         bodyScale = newBody
@@ -108,6 +153,22 @@ class CommentAdapter(private val callbacks: Callbacks) :
         secondaryColor = newSecondary
         accentColor = newAccent
         newMsgColor = newNewMsg
+        blockedUsers = newBlocked
+        hideBlockedUsers = newHideBlocked
+        highlightOwn = newHighlightOwn
+        indentEnabled = newIndent
+        indentColorful = newColorful
+        lineSpacing = newSpacing
+        minCommentHeightDp = newMinHeight
+        collapseBots = newCollapseBots
+        collapseStickyMode = newStickyMode
+        collapseReaction = newCollapseReaction
+        reactionDomains = newReactionDomains
+        hideFew = newHideFew
+        commentMinScore = newMinScore
+        commentTapAction = newTapAction
+        commentLongClickAction = newLongClickAction
+        headerItems = newHeaderItems
         prefsReady = true
         return changed
     }
@@ -178,6 +239,27 @@ class CommentAdapter(private val callbacks: Callbacks) :
         notifyRowsChanged(oldVisible, hadHeader, false)
     }
 
+    private fun isBotAuthor(author: String): Boolean =
+        author.lowercase().contains("bot")
+
+    /** Preference-driven auto-collapse (blocked-hidden is handled by skipping). */
+    private fun shouldAutoCollapse(comment: RustComment): Boolean {
+        if (comment.name in manualToggles) return false
+        if (collapseBots && isBotAuthor(comment.author)) return true
+        if (comment.stickied) {
+            when (collapseStickyMode) {
+                "always" -> return true
+                "only_bots" -> if (isBotAuthor(comment.author)) return true
+            }
+        }
+        if (collapseReaction) {
+            val body = comment.body.lowercase()
+            if (reactionDomains.any { it.isNotEmpty() && it in body }) return true
+        }
+        if (hideFew && comment.score < commentMinScore) return true
+        return false
+    }
+
     /** Recomputes visible rows, hiding descendants of collapsed comments. */
     fun rebuild() {
         val result = mutableListOf<Any>()
@@ -187,6 +269,11 @@ class CommentAdapter(private val callbacks: Callbacks) :
                 is RustComment -> {
                     if (skipDepth >= 0 && row.depth > skipDepth) continue
                     skipDepth = -1
+                    if (hideBlockedUsers && row.author in blockedUsers) {
+                        skipDepth = row.depth
+                        continue
+                    }
+                    if (shouldAutoCollapse(row)) row.collapsed = true
                     result.add(row)
                     if (row.collapsed) skipDepth = row.depth
                 }
@@ -202,7 +289,33 @@ class CommentAdapter(private val callbacks: Callbacks) :
     fun toggleCollapse(comment: RustComment) {
         val oldVisible = visibleRows
         val hadHeader = headerPost != null
+        manualToggles.add(comment.name)
         comment.collapsed = !comment.collapsed
+        rebuild()
+        val changedIndex = visibleRows.indexOfFirst { it === comment }
+        notifyRowsChanged(oldVisible, hadHeader, false, changedIndex)
+    }
+
+    /** Collapse the comment and every descendant (menu action). */
+    fun collapseThread(comment: RustComment) {
+        val oldVisible = visibleRows
+        val hadHeader = headerPost != null
+        var collapsing = false
+        for (row in allRows) {
+            val c = row as? RustComment ?: continue
+            if (c === comment) {
+                collapsing = true
+                manualToggles.add(c.name)
+                c.collapsed = true
+                continue
+            }
+            if (collapsing && c.depth > comment.depth) {
+                manualToggles.add(c.name)
+                c.collapsed = true
+            } else if (c.depth <= comment.depth) {
+                collapsing = false
+            }
+        }
         rebuild()
         val changedIndex = visibleRows.indexOfFirst { it === comment }
         notifyRowsChanged(oldVisible, hadHeader, false, changedIndex)
@@ -295,15 +408,29 @@ class CommentAdapter(private val callbacks: Callbacks) :
         holder.score.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f * linkScale)
         holder.reply.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f * linkScale)
         holder.title.text = post.title
-        holder.meta.text = buildString {
-            append("u/").append(post.author)
-            append(" • r/").append(post.subreddit)
-            append(" • ").append(UiHelpers.timeAgoShort(post.createdUtc))
-            append(" • ").append(UiHelpers.scoreText(post.score)).append(" points")
-            if (post.linkFlairText.isNotEmpty()) append(" • ").append(post.linkFlairText)
-            if (post.over18) append(" • NSFW")
-            if (post.spoiler) append(" • spoiler")
-            if (post.archived) append(" • archived")
+        holder.meta.text = if (headerItems == null) {
+            buildString {
+                append("u/").append(post.author)
+                append(" • r/").append(post.subreddit)
+                append(" • ").append(UiHelpers.timeAgoShort(post.createdUtc))
+                append(" • ").append(UiHelpers.scoreText(post.score)).append(" points")
+                if (post.linkFlairText.isNotEmpty()) append(" • ").append(post.linkFlairText)
+                if (post.over18) append(" • NSFW")
+                if (post.spoiler) append(" • spoiler")
+                if (post.archived) append(" • archived")
+            }
+        } else {
+            val items = headerItems!!
+            val parts = mutableListOf<String>()
+            if ("author" in items && post.author.isNotEmpty()) parts.add("u/${post.author}")
+            if ("subreddit" in items && post.subreddit.isNotEmpty()) parts.add("r/${post.subreddit}")
+            if ("age" in items) parts.add(UiHelpers.timeAgoShort(post.createdUtc))
+            if ("score" in items) parts.add("${UiHelpers.scoreText(post.score)} points")
+            if ("flair" in items && post.linkFlairText.isNotEmpty()) parts.add(post.linkFlairText)
+            if (post.over18) parts.add("NSFW")
+            if (post.spoiler) parts.add("spoiler")
+            if (post.archived) parts.add("archived")
+            parts.joinToString(" • ")
         }
         if (post.selftext.isNotEmpty()) {
             holder.selftext.visibility = View.VISIBLE
@@ -350,36 +477,49 @@ class CommentAdapter(private val callbacks: Callbacks) :
         ensurePrefs(context)
         holder.header.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f * commentHeaderScale)
         holder.body.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f * bodyScale)
+        holder.body.setLineSpacing(0f, lineSpacing)
+        holder.itemView.minimumHeight =
+            if (minCommentHeightDp > 0) {
+                (minCommentHeightDp * context.resources.displayMetrics.density).toInt()
+            } else {
+                0
+            }
         applyIndent(holder.indent, comment.depth, context)
 
-        val headerText = RustCore.callString(
-            "format.comment_header",
-            JSONObject()
-                .put("author", comment.author)
-                .put("postAuthor", postAuthor)
-                .put("authorFlairText", comment.authorFlairText)
-                .put("scoreText", UiHelpers.scoreText(comment.score))
-                .put("timeAgo", UiHelpers.timeAgoShort(comment.createdUtc))
-                .put("edited", comment.editedUtc > 0)
-                .put("stickied", comment.stickied)
-                .put("distinguished", comment.distinguished)
-                .put("newMsg", comment.newMsg)
-                .put("collapsed", comment.collapsed),
-            "text"
-        )
+        val headerArgs = JSONObject()
+            .put("author", comment.author)
+            .put("postAuthor", postAuthor)
+            .put("authorFlairText", comment.authorFlairText)
+            .put("scoreText", UiHelpers.scoreText(comment.score))
+            .put("timeAgo", UiHelpers.timeAgoShort(comment.createdUtc))
+            .put("edited", comment.editedUtc > 0)
+            .put("stickied", comment.stickied)
+            .put("distinguished", comment.distinguished)
+            .put("newMsg", comment.newMsg)
+            .put("subreddit", comment.subreddit)
+            .put("collapsed", comment.collapsed)
+        headerItems?.let { headerArgs.put("headerItems", org.json.JSONArray(it)) }
+        val headerText = RustCore.callString("format.comment_header", headerArgs, "text")
         holder.header.text = headerText
+        val ownHighlighted = highlightOwn && Prefs.username != null &&
+            comment.author == Prefs.username
         holder.header.setTextColor(
-            if (comment.newMsg) newMsgColor else holder.header.currentTextColor
+            when {
+                comment.newMsg -> newMsgColor
+                ownHighlighted -> accentColor
+                else -> holder.header.currentTextColor
+            }
         )
 
+        val locallyBlocked = comment.author in blockedUsers
         if (comment.collapsed) {
             holder.body.text = when {
-                comment.collapsedReason == "BLOCKED_AUTHOR" -> "[blocked author]"
+                comment.collapsedReason == "BLOCKED_AUTHOR" || locallyBlocked -> "[blocked author]"
                 comment.body.isEmpty() -> "[deleted]"
                 else -> "[collapsed]"
             }
             holder.body.setTextColor(secondaryColor)
-        } else if (comment.collapsedReason == "BLOCKED_AUTHOR") {
+        } else if (comment.collapsedReason == "BLOCKED_AUTHOR" || locallyBlocked) {
             holder.body.text = "[comment from blocked author]"
             holder.body.setTextColor(secondaryColor)
         } else {
@@ -389,23 +529,34 @@ class CommentAdapter(private val callbacks: Callbacks) :
             holder.body.setTextColor(primaryColor)
         }
 
-        holder.header.setOnClickListener { toggleCollapse(comment) }
+        val tapCollapses = commentTapAction != "nothing"
+        holder.header.setOnClickListener {
+            if (tapCollapses) toggleCollapse(comment)
+        }
         // Tapping the comment text itself also collapses/expands (link
         // and inline-image spans still consume their own taps first).
-        holder.body.setOnClickListener { toggleCollapse(comment) }
+        holder.body.setOnClickListener {
+            if (tapCollapses) toggleCollapse(comment)
+        }
         // Body text also opens the menu on long-press: with
         // LinkMovementMethod the TextView consumes touches, so the
         // root listener alone never fired over the comment text.
         holder.body.setOnLongClickListener {
-            callbacks.onCommentMenu(comment, holder.body)
+            if (commentLongClickAction != "nothing") {
+                callbacks.onCommentMenu(comment, holder.body)
+            }
             true
         }
         holder.root.setOnLongClickListener {
-            callbacks.onCommentMenu(comment, holder.root)
+            if (commentLongClickAction != "nothing") {
+                callbacks.onCommentMenu(comment, holder.root)
+            }
             true
         }
         holder.header.setOnLongClickListener {
-            callbacks.onCommentMenu(comment, holder.header)
+            if (commentLongClickAction != "nothing") {
+                callbacks.onCommentMenu(comment, holder.header)
+            }
             true
         }
         // Long-press exactly on an inline image/GIF offers saving that
@@ -420,7 +571,7 @@ class CommentAdapter(private val callbacks: Callbacks) :
             object : GestureDetector.SimpleOnGestureListener() {
                 override fun onLongPress(e: MotionEvent) {
                     val url = inlineMediaUrlAt(holder.body, e)
-                    if (url != null) {
+                    if (url != null && commentLongClickAction != "nothing") {
                         mediaMenuShown = true
                         callbacks.onCommentMediaMenu(url, holder.body)
                     }
@@ -473,7 +624,11 @@ class CommentAdapter(private val callbacks: Callbacks) :
         val stepPx = (12 * context.resources.displayMetrics.density).toInt().coerceAtLeast(1)
         indent.layoutParams.width = depth.coerceAtLeast(0) * stepPx
         indent.background =
-            if (depth > 0) DepthLinesDrawable(depth, stepPx.toFloat()) else null
+            if (depth > 0 && indentEnabled) {
+                DepthLinesDrawable(depth, stepPx.toFloat(), indentColorful, secondaryColor)
+            } else {
+                null
+            }
         indent.requestLayout()
     }
 }
@@ -484,7 +639,9 @@ class CommentAdapter(private val callbacks: Callbacks) :
  */
 private class DepthLinesDrawable(
     private val depth: Int,
-    private val stepPx: Float
+    private val stepPx: Float,
+    private val colorful: Boolean = true,
+    private val singleColor: Int = Color.GRAY
 ) : Drawable() {
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -494,7 +651,7 @@ private class DepthLinesDrawable(
         val lineWidth = (stepPx * 0.18f).coerceAtLeast(1f)
         val height = bounds.height().toFloat()
         for (level in 0 until depth) {
-            paint.color = PALETTE[level % PALETTE.size]
+            paint.color = if (colorful) PALETTE[level % PALETTE.size] else singleColor
             val cx = (level + 0.5f) * stepPx
             canvas.drawRect(cx - lineWidth / 2f, 0f, cx + lineWidth / 2f, height, paint)
         }

@@ -33,6 +33,7 @@ import org.json.JSONObject
 import org.quantumbadger.redreader.LinkHandler
 import org.quantumbadger.redreader.R
 import org.quantumbadger.redreader.RustCore
+import org.quantumbadger.redreader.Prefs
 import org.quantumbadger.redreader.UiHelpers
 
 /**
@@ -129,8 +130,9 @@ class ImageViewActivity : BaseActivity() {
         val multi = galleryUrls.size > 1
         counterView.text = UiHelpers.galleryIndicator(currentIndex, galleryUrls.size)
         counterView.visibility = if (multi) View.VISIBLE else View.GONE
-        prevButton.visibility = if (multi) View.VISIBLE else View.GONE
-        nextButton.visibility = if (multi) View.VISIBLE else View.GONE
+        val showNav = multi && Prefs.imageViewerFloatingToolbar(this)
+        prevButton.visibility = if (showNav) View.VISIBLE else View.GONE
+        nextButton.visibility = if (showNav) View.VISIBLE else View.GONE
         prevButton.isEnabled = currentIndex > 0
         prevButton.alpha = if (currentIndex > 0) 1f else 0.35f
         nextButton.isEnabled = currentIndex < galleryUrls.size - 1
@@ -304,6 +306,10 @@ class ImageViewActivity : BaseActivity() {
             true
         }
         val mime = if (UiHelpers.isWebmUrl(imageUrl)) "video/webm" else "video/mp4"
+        val wantAutoplay = Prefs.videoAutoplay(this)
+        val wantLoop = Prefs.videoLoop(this)
+        val startMuted = Prefs.videoMuteDefault(this)
+        val showControls = Prefs.videoPlaybackControls(this)
         val audioUrl = UiHelpers.audioUrlForVideoUrl(imageUrl)
         val audioHtml = if (audioUrl.isNotEmpty()) {
             """
@@ -320,12 +326,13 @@ class ImageViewActivity : BaseActivity() {
             <style>html,body{margin:0;height:100%;background:#000}
             video{width:100%;height:100%;object-fit:contain;background:#000}</style>
             </head><body>
-            <video id="v" controls autoplay loop playsinline>
+            <video id="v" ${if (showControls) "controls" else ""} ${if (wantAutoplay) "autoplay" else ""} ${if (wantLoop) "loop" else ""} playsinline>
               <source src="$imageUrl" type="$mime"/>
             </video>
             $audioHtml
             <script>
             var v=document.getElementById('v');
+            var wantAutoplay=$wantAutoplay;var loopFlag=$wantLoop;if($startMuted){v.muted=true;}
             var a=document.getElementById('a');
             function bridge(msg){try{AndroidBridge.onVideoEvent(msg);}catch(e){}}
             function syncAudio(){if(a){a.muted=v.muted;a.volume=v.volume;}}
@@ -336,7 +343,7 @@ class ImageViewActivity : BaseActivity() {
             v.addEventListener('ratechange',function(){if(a)a.playbackRate=v.playbackRate;});
             v.addEventListener('timeupdate',function(){
               if(!a)return;
-              if(a.ended){a.currentTime=v.currentTime;playAudio();}
+              if(a.ended){if(loopFlag){a.currentTime=v.currentTime;playAudio();}}
               else if(Math.abs(a.currentTime-v.currentTime)>0.4){a.currentTime=v.currentTime;}
             });
             v.addEventListener('volumechange',function(){syncAudio();if(a&&!v.muted&&!v.paused)playAudio();});
@@ -356,14 +363,14 @@ class ImageViewActivity : BaseActivity() {
             var srcEl=v.querySelector('source');
             if(srcEl){srcEl.addEventListener('error',function(){mediaErr('source');});}
             window.addEventListener('error',function(e){bridge('JS_ERROR '+(e.message||''));});
-            var p;
-            try{p=v.play();}catch(e){
+            var p=null;
+            if(wantAutoplay){try{p=v.play();}catch(e){
               v.muted=true;
               var p0=v.play();
               if(p0&&p0.catch)p0.catch(function(){});
               playAudio();
               bridge('AUTOPLAY_MUTED_FALLBACK sync '+(e&&e.message?e.message:''));
-            }
+            }}
             if(p&&p.then)p.then(function(){playAudio();});
             if(p&&p.catch){
               p.catch(function(e){
@@ -543,6 +550,12 @@ class ImageViewActivity : BaseActivity() {
                     imageView.setImageBitmap(bitmap)
                     imageView.post { resetTransform() }
                     setupTouch()
+                    if (Prefs.aspectRatioIndicator(this@ImageViewActivity)) {
+                        counterView.text = UiHelpers.galleryIndicator(
+                            currentIndex, galleryUrls.size
+                        ) + " • ${bitmap.width}×${bitmap.height}"
+                        counterView.visibility = View.VISIBLE
+                    }
                 } else {
                     val detail = errorDetail(
                         "Bitmap decode returned null (unsupported or corrupt image?)", null

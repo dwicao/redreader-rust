@@ -75,10 +75,13 @@ open class CommentListingActivity : BaseActivity(), CommentAdapter.Callbacks {
         list.layoutManager = LinearLayoutManager(this)
         list.adapter = adapter
         list.setHasFixedSize(true)
-        UiHelpers.attachToolbarHideOnScroll(toolbar, list)
+        if (Prefs.hideToolbarOnScroll(this)) {
+            UiHelpers.attachToolbarHideOnScroll(toolbar, list)
+        }
 
         val fab: FloatingActionButton = findViewById(R.id.main_comment_fab)
-        fab.visibility = View.VISIBLE
+        fab.visibility =
+            if (Prefs.commentsFloatingToolbar(this)) View.VISIBLE else View.GONE
         fab.setOnClickListener { jumpToMainComment(forward = true) }
         fab.setOnLongClickListener {
             jumpToMainComment(forward = false)
@@ -95,6 +98,7 @@ open class CommentListingActivity : BaseActivity(), CommentAdapter.Callbacks {
         super.onResume()
         // Refresh the adapter's prefs/theme snapshot after Settings trips.
         if (adapter.refreshPrefs(this)) {
+            adapter.rebuild()
             adapter.notifyDataSetChanged()
         }
     }
@@ -282,7 +286,17 @@ open class CommentListingActivity : BaseActivity(), CommentAdapter.Callbacks {
         if (comment.context.isNotEmpty()) menu.add(0, 8, 0, "Open context")
         if (comment.author.isNotEmpty() && comment.author != "[deleted]") {
             menu.add(0, 9, 0, "u/${comment.author} (posts)")
+            val blocked = comment.author in Prefs.blockedUsers()
+            menu.add(
+                0, 14, 0,
+                if (blocked) "Unblock u/${comment.author}" else "Block u/${comment.author}"
+            )
+            menu.add(0, 15, 0, "u/${comment.author} (profile)")
         }
+        menu.add(0, 10, 0, "Share")
+        menu.add(0, 11, 0, "Report")
+        menu.add(0, 12, 0, "Collapse thread")
+        menu.add(0, 13, 0, "Properties")
         popup.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 1 -> if (requireLogin()) {
@@ -302,8 +316,20 @@ open class CommentListingActivity : BaseActivity(), CommentAdapter.Callbacks {
                     else "https://www.reddit.com${comment.context}"
                 )
                 9 -> startActivity(
-                    PostListingActivity.userIntent(this, "user_posts", comment.author, "new")
+                    PostListingActivity.userIntent(
+                        this, "user_posts", comment.author, Prefs.userPostSort(this).first
+                    )
                 )
+                10 -> UiHelpers.shareText(
+                    this,
+                    if (comment.context.startsWith("http")) comment.context
+                    else "https://www.reddit.com${comment.context}"
+                )
+                11 -> reportComment(comment)
+                12 -> adapter.collapseThread(comment)
+                13 -> showCommentProperties(comment)
+                14 -> UiHelpers.toggleBlockedUser(this, comment.author) { refreshAdapterComments() }
+                15 -> UiHelpers.showUserProfileDialog(this, comment.author)
             }
             true
         }
@@ -312,6 +338,54 @@ open class CommentListingActivity : BaseActivity(), CommentAdapter.Callbacks {
 
     override fun onCommentMediaMenu(url: String, anchor: View) =
         UiHelpers.showInlineMediaMenu(this, anchor, url) { saveInlineMedia(url) }
+
+    override fun onCollapseThread(comment: RustComment) {
+        adapter.collapseThread(comment)
+    }
+
+    private fun refreshAdapterComments() {
+        adapter.refreshPrefs(this)
+        adapter.rebuild()
+        adapter.notifyDataSetChanged()
+    }
+
+    private fun reportComment(comment: RustComment) {
+        if (!requireLogin()) return
+        UiHelpers.showReportDialog(this, comment.name) { reason ->
+            apiCall(
+                block = { RedditApi.report(this, comment.name, reason); Unit },
+                ui = { UiHelpers.toast(this, "Reported") },
+                onError = { e -> UiHelpers.toast(this, e.message ?: "Report failed") }
+            )
+        }
+    }
+
+    private fun showCommentProperties(comment: RustComment) {
+        UiHelpers.showPropertiesDialog(
+            this, "Comment properties",
+            listOf(
+                "Name" to comment.name,
+                "ID" to comment.id,
+                "Author" to comment.author,
+                "Subreddit" to comment.subreddit,
+                "Score" to comment.score.toString(),
+                "Likes" to comment.likes,
+                "Created" to "${comment.createdUtc} (${UiHelpers.timeAgoShort(comment.createdUtc)} ago)",
+                "Depth" to comment.depth.toString(),
+                "Parent" to comment.parentId,
+                "Link" to comment.linkId,
+                "Context" to comment.context,
+                "Flair" to comment.authorFlairText,
+                "Flags" to listOf(
+                    if (comment.stickied) "stickied" else "",
+                    if (comment.saved) "saved" else "",
+                    if (comment.collapsed) "collapsed" else "",
+                    if (comment.collapsedReason.isNotEmpty()) comment.collapsedReason else ""
+                ).filter { it.isNotEmpty() }.joinToString(", "),
+                "Body chars" to comment.body.length.toString()
+            )
+        )
+    }
 
     /** Download a comment's inline image/GIF into the gallery. */
     private fun saveInlineMedia(url: String) {
