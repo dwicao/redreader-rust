@@ -38,7 +38,9 @@ class PostAdapter(
         val title: TextView = view.findViewById(R.id.title)
         val selftext: TextView = view.findViewById(R.id.selftext)
         val subtitle: TextView = view.findViewById(R.id.subtitle)
+        val thumbContainer: View = view.findViewById(R.id.thumb_container)
         val thumb: ImageView = view.findViewById(R.id.thumb)
+        val playBadge: ImageView = view.findViewById(R.id.play_badge)
         val voteUp: TextView = view.findViewById(R.id.vote_up)
         val voteDown: TextView = view.findViewById(R.id.vote_down)
         val scoreText: TextView = view.findViewById(R.id.score_text)
@@ -60,14 +62,15 @@ class PostAdapter(
         val context = holder.itemView.context
         val showNsfw = Prefs.showNsfw(context)
 
-        // Grid (compact) rows: zero horizontal gap — no side padding, no
-        // divider, tight vertical padding. List rows keep the airy padding.
+        // Grid (compact) rows: zero horizontal gap — no side padding,
+        // tight vertical padding; a thin divider under every card stays
+        // as the row separator for visibility. List rows keep airy padding.
         val density = context.resources.displayMetrics.density
         if (compact) {
             holder.root.setPaddingRelative(
                 0, (4 * density).toInt(), 0, (4 * density).toInt()
             )
-            holder.divider.visibility = View.GONE
+            holder.divider.visibility = View.VISIBLE
         } else {
             holder.root.setPaddingRelative(
                 (12 * density).toInt(), (10 * density).toInt(),
@@ -110,11 +113,17 @@ class PostAdapter(
         val imageUrl = bestImageUrl(post, targetWidthPx)
         val hideImage = post.over18 && !showNsfw || post.spoiler
         if (imageUrl.isNotEmpty() && !hideImage && !post.isSelf) {
-            holder.thumb.visibility = View.VISIBLE
+            holder.thumbContainer.visibility = View.VISIBLE
             ImageLoader.load(context, imageUrl, holder.thumb)
             holder.thumb.setOnClickListener { callbacks.onImageClick(post) }
+            // Play badge for video/GIF posts (GIFs arrive as mp4 variants).
+            val showPlayBadge = post.isVideo || post.mediaVideoUrl.isNotEmpty() ||
+                UiHelpers.isVideoFileUrl(post.findUrl) ||
+                UiHelpers.isGifUrl(post.url) ||
+                UiHelpers.isGifUrl(post.findUrl)
+            holder.playBadge.visibility = if (showPlayBadge) View.VISIBLE else View.GONE
         } else {
-            holder.thumb.visibility = View.GONE
+            holder.thumbContainer.visibility = View.GONE
             holder.thumb.tag = null
         }
 

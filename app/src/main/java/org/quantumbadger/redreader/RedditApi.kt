@@ -192,6 +192,7 @@ object RedditApi {
             .put("hideSpoiler", false)
             .put("hideStickied", false)
             .put("minScore", 0)
+            .put("postType", Prefs.postTypeFilter)
             .put("hiddenIds", JSONArray(Prefs.hiddenPostIds().toList()))
         val filtered = RustCore.call(
             "filter.posts",

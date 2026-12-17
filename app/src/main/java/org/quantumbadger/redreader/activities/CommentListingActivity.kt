@@ -204,9 +204,8 @@ open class CommentListingActivity : BaseActivity(), CommentAdapter.Callbacks {
             post.isGallery -> startActivity(AlbumListingActivity.intent(this, post = post))
             // Videos/GIFs play in the in-app viewer, not the browser.
             post.mediaVideoUrl.isNotEmpty() || post.isVideo ||
-                post.findUrl.endsWith(".mp4", true) ||
-                post.findUrl.endsWith(".webm", true) ||
-                post.findUrl.endsWith(".gif", true) ->
+                UiHelpers.isVideoFileUrl(post.findUrl) ||
+                UiHelpers.isGifUrl(post.findUrl) ->
                 startActivity(ImageViewActivity.intent(this, post.findUrl, post.title))
             else -> startActivity(
                 ImageViewActivity.intent(this, post.displayImageUrl.ifEmpty { post.findUrl }, post.title)

@@ -139,6 +139,13 @@ object Prefs {
         }
     }
 
+    /** Post-type filter: all|text|image|video|gif|link (Rust-side classification). */
+    var postTypeFilter: String
+        get() = prefs.getString(KEY_POST_TYPE_FILTER, "all") ?: "all"
+        set(value) = prefs.edit().putString(KEY_POST_TYPE_FILTER, value).apply()
+
+    private const val KEY_POST_TYPE_FILTER = "rr_rust_post_type_filter"
+
     /** Posts per page request: 25 / 50 / 100 (ALL -> 100, the API maximum). */
     fun postCount(): Int {
         val value = prefs.getString("pref_behaviour_postcount", "ALL") ?: "ALL"

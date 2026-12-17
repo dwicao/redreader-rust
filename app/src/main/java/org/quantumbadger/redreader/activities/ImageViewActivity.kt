@@ -63,8 +63,8 @@ class ImageViewActivity : BaseActivity() {
                 UiHelpers.toast(this, "No image URL")
                 finish()
             }
-            imageUrl.endsWith(".mp4", true) || imageUrl.endsWith(".webm", true) -> showVideo()
-            imageUrl.endsWith(".gif", true) -> showGif()
+            UiHelpers.isVideoFileUrl(imageUrl) -> showVideo()
+            UiHelpers.isGifUrl(imageUrl) -> showGif()
             else -> showBitmap()
         }
     }
@@ -95,8 +95,21 @@ class ImageViewActivity : BaseActivity() {
                 if (request?.isForMainFrame == true && !videoErrorHandled) {
                     videoErrorHandled = true
                     progress.visibility = View.GONE
-                    UiHelpers.toast(this@ImageViewActivity, "Video failed to load here, opening in browser")
-                    UiHelpers.openExternal(this@ImageViewActivity, imageUrl)
+                    val detail = buildString {
+                        append("URL: ").append(imageUrl).append("\n\n")
+                        append("Error: ").append(error?.description ?: "?")
+                            .append(" (code ").append(error?.errorCode ?: -1).append(")\n\n")
+                        append("Failing request: ").append(request.url.toString())
+                    }
+                    android.util.Log.e("ImageViewActivity", "Video load failed\n$detail")
+                    androidx.appcompat.app.AlertDialog.Builder(this@ImageViewActivity)
+                        .setTitle("Video failed to load")
+                        .setMessage(detail)
+                        .setPositiveButton("Open in browser") { _, _ ->
+                            UiHelpers.openExternal(this@ImageViewActivity, imageUrl)
+                        }
+                        .setNegativeButton(android.R.string.ok, null)
+                        .show()
                 }
             }
         }
@@ -104,7 +117,7 @@ class ImageViewActivity : BaseActivity() {
             showImageMenu()
             true
         }
-        val mime = if (imageUrl.endsWith(".webm", true)) "video/webm" else "video/mp4"
+        val mime = if (UiHelpers.isWebmUrl(imageUrl)) "video/webm" else "video/mp4"
         val html = """
             <!DOCTYPE html><html><head>
             <meta name="viewport" content="width=device-width, initial-scale=1"/>
@@ -131,6 +144,17 @@ class ImageViewActivity : BaseActivity() {
         webView.loadUrl(imageUrl)
     }
 
+    /** Verbose error text for dialogs + Logcat: URL, cause, full stacktrace. */
+    private fun errorDetail(message: String, throwable: Throwable?): String = buildString {
+        append("URL: ").append(imageUrl).append("\n\n")
+        append(message).append("\n")
+        if (throwable != null) {
+            append("\n").append(throwable.javaClass.name)
+                .append(": ").append(throwable.message ?: "").append("\n\n")
+            append(throwable.stackTraceToString().take(3500))
+        }
+    }
+
     private fun showBitmap() {
         webView.visibility = View.GONE
         imageView.visibility = View.VISIBLE
@@ -143,12 +167,18 @@ class ImageViewActivity : BaseActivity() {
                     imageView.post { resetTransform() }
                     setupTouch()
                 } else {
-                    UiHelpers.showError(this, "Image", "Failed to load image")
+                    val detail = errorDetail(
+                        "Bitmap decode returned null (unsupported or corrupt image?)", null
+                    )
+                    android.util.Log.e("ImageViewActivity", "Image load failed\n$detail")
+                    UiHelpers.showError(this, "Image failed to load", detail)
                 }
             },
             onError = { e ->
                 progress.visibility = View.GONE
-                UiHelpers.showError(this, "Image", e.message ?: "Failed to load image")
+                val detail = errorDetail(e.message ?: "Unknown error", e)
+                android.util.Log.e("ImageViewActivity", "Image load failed\n$detail", e)
+                UiHelpers.showError(this, "Image failed to load", detail)
             }
         )
     }

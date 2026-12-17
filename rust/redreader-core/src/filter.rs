@@ -4,7 +4,8 @@
 //! Input posts are the normalised post objects produced by `models`.
 //! Settings shape:
 //! `{blockedSubreddits:[], blockedDomains:[], keywords:[], hideNsfw,
-//!   hideSpoiler, hideStickied, minScore, hideLinkPosts?, hideSelfPosts?}`
+//!   hideSpoiler, hideStickied, minScore, hideLinkPosts?, hideSelfPosts?,
+//!   postType?: "all"|"text"|"image"|"video"|"gif"|"link"}`
 
 use serde_json::{json, Value};
 
@@ -29,6 +30,54 @@ fn flag(v: &Value, key: &str) -> bool {
     v.get(key).and_then(|x| x.as_bool()).unwrap_or(false)
 }
 
+fn strip_query(url: &str) -> &str {
+    url.split(|c| c == '?' || c == '#').next().unwrap_or(url)
+}
+
+fn ends_with_any(url: &str, suffixes: &[&str]) -> bool {
+    let lower = strip_query(url).to_ascii_lowercase();
+    suffixes.iter().any(|s| lower.ends_with(s))
+}
+
+/// Classify a normalised post into exactly one kind for the type filter.
+/// Precedence: gallery -> gif-origin video file is NOT video (see below),
+/// video -> gif -> text -> image -> link.
+pub fn classify_post(post: &Value) -> &'static str {
+    let gallery_len = post
+        .get("galleryItems")
+        .and_then(|v| v.as_array())
+        .map(|a| a.len())
+        .unwrap_or(0);
+    if gallery_len > 0 {
+        return "image";
+    }
+    let url = get_str(post, "url");
+    let find_url = get_str(post, "findUrl");
+    let is_gif = ends_with_any(url, &[".gif", ".gifv"])
+        || ends_with_any(get_str(post, "urlOverridden"), &[".gif", ".gifv"])
+        || ends_with_any(find_url, &[".gif", ".gifv"]);
+    let is_video = flag(post, "isVideo")
+        || !get_str(post, "mediaVideoUrl").is_empty()
+        || (ends_with_any(find_url, &[".mp4", ".webm"]) && !is_gif);
+    if is_video {
+        return "video";
+    }
+    if is_gif {
+        return "gif";
+    }
+    if flag(post, "isSelf") {
+        return "text";
+    }
+    let post_hint = get_str(post, "postHint");
+    if post_hint == "image"
+        || ends_with_any(url, &[".jpg", ".jpeg", ".png", ".webp"])
+        || ends_with_any(find_url, &[".jpg", ".jpeg", ".png", ".webp"])
+    {
+        return "image";
+    }
+    "link"
+}
+
 /// Returns `{posts: [...kept...], hiddenCount: n}`.
 pub fn filter_posts(posts: &Value, settings: &Value) -> Value {
     let arr = match posts.as_array() {
@@ -43,6 +92,11 @@ pub fn filter_posts(posts: &Value, settings: &Value) -> Value {
     let hide_stickied = flag(settings, "hideStickied");
     let hide_self = flag(settings, "hideSelfPosts");
     let hide_link = flag(settings, "hideLinkPosts");
+    let post_type = settings
+        .get("postType")
+        .and_then(|x| x.as_str())
+        .unwrap_or("all")
+        .to_ascii_lowercase();
     let min_score = settings.get("minScore").and_then(|x| x.as_i64()).unwrap_or(0);
     // User-submitted hidden ids (hidden posts are filtered locally too).
     let hidden_ids = str_set(settings, "hiddenIds");
@@ -57,6 +111,9 @@ pub fn filter_posts(posts: &Value, settings: &Value) -> Value {
         let name = get_str(post, "name").to_ascii_lowercase();
 
         let mut reject = false;
+        if post_type != "all" && !post_type.is_empty() && classify_post(post) != post_type {
+            reject = true;
+        }
         if !hidden_ids.is_empty() && (hidden_ids.contains(&id) || hidden_ids.contains(&name)) {
             reject = true;
         }
@@ -161,5 +218,53 @@ mod tests {
         assert!(wildcard_match("ask*", "askreddit"));
         assert!(!wildcard_match("ask*", "xaskreddit"));
         assert!(wildcard_match("*", "anything"));
+    }
+
+    fn typed_posts() -> Value {
+        json!([
+            {"id":"text","name":"t3_text","subreddit":"a","domain":"self.a","title":"t","score":5,"isSelf":true,"url":"https://www.reddit.com/r/a/comments/text","findUrl":"https://www.reddit.com/r/a/comments/text"},
+            {"id":"img","name":"t3_img","subreddit":"a","domain":"i.redd.it","title":"t","score":5,"postHint":"image","url":"https://i.redd.it/x.jpg","findUrl":"https://i.redd.it/x.jpg"},
+            {"id":"vid","name":"t3_vid","subreddit":"a","domain":"v.redd.it","title":"t","score":5,"isVideo":true,"mediaVideoUrl":"https://v.redd.it/y/DASH_720.mp4?source=fallback","url":"https://v.redd.it/y","findUrl":"https://v.redd.it/y/DASH_720.mp4?source=fallback"},
+            {"id":"gif","name":"t3_gif","subreddit":"a","domain":"i.imgur.com","title":"t","score":5,"url":"https://i.imgur.com/z.gif","findUrl":"https://i.imgur.com/z.mp4"},
+            {"id":"link","name":"t3_link","subreddit":"a","domain":"example.com","title":"t","score":5,"url":"https://example.com/article","findUrl":"https://example.com/article"},
+            {"id":"gal","name":"t3_gal","subreddit":"a","domain":"reddit.com","title":"t","score":5,"galleryItems":[{"url":"https://i.redd.it/g1.jpg"}]},
+        ])
+    }
+
+    #[test]
+    fn classify_each_type() {
+        let posts = typed_posts();
+        let by_id = |id: &str| {
+            posts.as_array().unwrap().iter()
+                .find(|p| p["id"] == id).unwrap().clone()
+        };
+        assert_eq!(classify_post(&by_id("text")), "text");
+        assert_eq!(classify_post(&by_id("img")), "image");
+        // Video with query string must still classify as video.
+        assert_eq!(classify_post(&by_id("vid")), "video");
+        // GIF whose findUrl is an mp4 variant must classify as gif, not video.
+        assert_eq!(classify_post(&by_id("gif")), "gif");
+        assert_eq!(classify_post(&by_id("link")), "link");
+        assert_eq!(classify_post(&by_id("gal")), "image");
+    }
+
+    #[test]
+    fn post_type_filter_keeps_only_matching() {
+        let posts = typed_posts();
+        for (kind, expected_id) in [
+            ("text", "text"), ("video", "vid"), ("gif", "gif"), ("link", "link"),
+        ] {
+            let out = filter_posts(&posts, &json!({"postType": kind}));
+            let kept = out["posts"].as_array().unwrap();
+            assert_eq!(kept.len(), 1, "filter {kind}");
+            assert_eq!(kept[0]["id"], expected_id, "filter {kind}");
+            assert_eq!(out["hiddenCount"], 5, "filter {kind}");
+        }
+        // image matches both the direct image and the gallery.
+        let out = filter_posts(&posts, &json!({"postType": "image"}));
+        assert_eq!(out["posts"].as_array().unwrap().len(), 2);
+        // all keeps everything.
+        let out = filter_posts(&posts, &json!({"postType": "all"}));
+        assert_eq!(out["posts"].as_array().unwrap().len(), 6);
     }
 }

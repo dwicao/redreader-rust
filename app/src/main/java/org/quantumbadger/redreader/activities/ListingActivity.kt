@@ -253,6 +253,15 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
                 .forEachIndexed { index, value ->
                     sortMenu.add(0, MENU_SORT_BASE + index, 0, value.replaceFirstChar { it.uppercase() })
                 }
+            // Post-type filter submenu (Text/Image/Video/GIF/Link), applied
+            // Rust-side by classify_post; check state refreshed per open.
+            val typeMenu = menu.addSubMenu(0, MENU_TYPE, 2, "Filter type")
+            typeMenu.setGroupCheckable(7, true, true)
+            listOf("all", "text", "image", "video", "gif", "link")
+                .forEachIndexed { index, value ->
+                    typeMenu.add(7, MENU_TYPE_BASE + index, 0, value.replaceFirstChar { it.uppercase() })
+                        .isChecked = Prefs.postTypeFilter == value
+                }
         }
         onListingMenu(menu)
         return true
@@ -271,6 +280,12 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
                 true
             }
             MENU_REFRESH -> {
+                loadInitial(fresh = true)
+                true
+            }
+            in MENU_TYPE_BASE until MENU_TYPE_BASE + 16 -> {
+                val values = listOf("all", "text", "image", "video", "gif", "link")
+                Prefs.postTypeFilter = values.getOrNull(item.itemId - MENU_TYPE_BASE) ?: "all"
                 loadInitial(fresh = true)
                 true
             }
@@ -372,9 +387,8 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
             // Videos and GIFs (Reddit serves GIFs as mp4 variants) play in
             // the in-app viewer (HTML5 WebView), not the browser.
             post.mediaVideoUrl.isNotEmpty() || post.isVideo ||
-                post.findUrl.endsWith(".mp4", ignoreCase = true) ||
-                post.findUrl.endsWith(".webm", ignoreCase = true) ||
-                post.findUrl.endsWith(".gif", ignoreCase = true) -> {
+                UiHelpers.isVideoFileUrl(post.findUrl) ||
+                UiHelpers.isGifUrl(post.findUrl) -> {
                 startActivity(ImageViewActivity.intent(this, post.findUrl, post.title))
             }
             else -> {
@@ -547,5 +561,7 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
         const val MENU_REFRESH = 1001
         const val MENU_SORT = 1002
         const val MENU_SORT_BASE = 1100
+        const val MENU_TYPE = 1003
+        const val MENU_TYPE_BASE = 1200
     }
 }

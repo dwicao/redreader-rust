@@ -1,9 +1,9 @@
 {
-  "version": "1.63-rust4",
-  "versionCode": 172,
-  "tag": "v1.63-rust4",
-  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.63-rust4/RedReaderRust-v1.63-rust4.apk",
+  "version": "1.63-rust5",
+  "versionCode": 173,
+  "tag": "v1.63-rust5",
+  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.63-rust5/RedReaderRust-v1.63-rust5.apk",
   "sha256": "",
   "size": 0,
-  "releaseNotes": "Grid view is now staggered (no gap under shorter cards); videos and GIFs play in the in-app viewer instead of opening the browser."
+  "releaseNotes": "Video/GIF viewer errors are now verbose (URL, class, stacktrace); video thumbnails show a play badge; new Filter type menu (All/Text/Image/Video/GIF/Link); thin bottom separator visible in grid view."
 }

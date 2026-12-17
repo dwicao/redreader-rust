@@ -37,12 +37,43 @@ object UiHelpers {
 
     fun showError(activity: Activity, title: String = "Error", message: String) {
         if (activity.isFinishing || activity.isDestroyed) return
+        // Scrollable message so verbose errors (incl. stacktraces) stay readable.
+        val textView = TextView(activity).apply {
+            text = message
+            setPadding(48, 32, 48, 32)
+            textSize = 13f
+            movementMethod = android.text.method.ScrollingMovementMethod.getInstance()
+        }
+        val scrollView = android.widget.ScrollView(activity).apply {
+            addView(textView)
+            layoutParams = android.view.ViewGroup.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        }
         AlertDialog.Builder(activity)
             .setTitle(title)
-            .setMessage(message)
+            .setView(scrollView)
             .setPositiveButton(android.R.string.ok, null)
             .show()
     }
+
+    /** URL with query/fragment stripped — for reliable suffix checks. */
+    fun stripQuery(url: String): String =
+        url.substringBefore('?').substringBefore('#')
+
+    fun isVideoFileUrl(url: String): Boolean {
+        val u = stripQuery(url).lowercase()
+        return u.endsWith(".mp4") || u.endsWith(".webm")
+    }
+
+    fun isGifUrl(url: String): Boolean {
+        val u = stripQuery(url).lowercase()
+        return u.endsWith(".gif") || u.endsWith(".gifv")
+    }
+
+    fun isWebmUrl(url: String): Boolean =
+        stripQuery(url).lowercase().endsWith(".webm")
 
     fun copyToClipboard(context: Context, label: String, text: String) {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
