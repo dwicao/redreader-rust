@@ -205,6 +205,39 @@ object UiHelpers {
         else -> "image"
     }
 
+    /**
+     * Sniffs the actual image format from magic bytes (CDNs may transcode,
+     * so the URL extension is not trustworthy): "gif" | "jpeg" | "png" |
+     * "webp", or null when unrecognized/short.
+     */
+    fun sniffImageMime(bytes: ByteArray): String? {
+        fun b(i: Int) = bytes[i].toInt() and 0xFF
+        return when {
+            bytes.size >= 3 && b(0) == 0x47 && b(1) == 0x49 && b(2) == 0x46 -> "gif"
+            bytes.size >= 3 && b(0) == 0xFF && b(1) == 0xD8 && b(2) == 0xFF -> "jpeg"
+            bytes.size >= 4 && b(0) == 0x89 && b(1) == 0x50 && b(2) == 0x4E && b(3) == 0x47 -> "png"
+            bytes.size >= 12 && b(0) == 0x52 && b(1) == 0x49 && b(2) == 0x46 &&
+                b(8) == 0x57 && b(9) == 0x45 && b(10) == 0x42 && b(11) == 0x50 -> "webp"
+            else -> null
+        }
+    }
+
+    private val SUBREDDIT_PART = Regex("[\\w.]+")
+
+    /**
+     * Normalizes a subreddit combination like "pics + funny" or
+     * "r/pics+r/funny" to "pics+funny"; null when empty or any part is
+     * not a valid subreddit name.
+     */
+    fun normalizeSubredditCombo(input: String): String? {
+        val parts = input.split('+')
+            .map { it.trim().removePrefix("r/").removePrefix("/") }
+            .filter { it.isNotEmpty() }
+        if (parts.isEmpty()) return null
+        if (!parts.all { SUBREDDIT_PART.matches(it) }) return null
+        return parts.joinToString("+")
+    }
+
     /** Clamp a gallery page index into [0, total-1]; 0 when there are no pages. */
     fun clampGalleryIndex(index: Int, total: Int): Int =
         if (total <= 0) 0 else index.coerceIn(0, total - 1)
@@ -461,7 +494,8 @@ object UiHelpers {
                         if (decoded == null) {
                             CrashLog.log(
                                 "InlineImage",
-                                "decode failed url=$source bytes=${bytes.size}"
+                                "decode failed mime=${UiHelpers.sniffImageMime(bytes)} " +
+                                    "url=$source bytes=${bytes.size}"
                             )
                             ImageLoader.evict(appContext, source)
                             return@launch
@@ -487,6 +521,7 @@ object UiHelpers {
                         }
                     } catch (e: Exception) {
                         CrashLog.log("InlineImage", "load failed url=$source", e)
+                        ImageLoader.evict(appContext, source)
                     }
                 }
             }
@@ -497,18 +532,35 @@ object UiHelpers {
         private fun decodeInline(
             source: String, bytes: ByteArray, targetWidth: Int, maxHeightPx: Int
         ): Drawable? {
-            val isGif = UiHelpers.isGifUrl(source) ||
-                (bytes.size > 6 && bytes[0] == 'G'.code.toByte() &&
-                    bytes[1] == 'I'.code.toByte() && bytes[2] == 'F'.code.toByte())
-            if (isGif && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                val drawable = ImageDecoder.decodeDrawable(
-                    ImageDecoder.createSource(ByteBuffer.wrap(bytes))
-                )
-                (drawable as? AnimatedImageDrawable)?.let {
-                    it.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
-                    it.start()
+            // Route by sniffed format, not the URL extension: CDNs may
+            // transcode (e.g. GIF -> animated WebP). ImageDecoder failures
+            // fall back to a BitmapFactory first-frame decode below so the
+            // image still shows instead of vanishing.
+            val mime = UiHelpers.sniffImageMime(bytes)
+            val animatedCapable = mime == "gif" || mime == "webp"
+            if (animatedCapable && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                try {
+                    val drawable = ImageDecoder.decodeDrawable(
+                        ImageDecoder.createSource(ByteBuffer.wrap(bytes))
+                    )
+                    (drawable as? AnimatedImageDrawable)?.let {
+                        it.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
+                        it.start()
+                    }
+                    if (drawable.intrinsicWidth > 0 && drawable.intrinsicHeight > 0) {
+                        return drawable
+                    }
+                    CrashLog.log(
+                        "InlineImage",
+                        "decoder yielded empty drawable mime=$mime url=$source bytes=${bytes.size}"
+                    )
+                } catch (e: Exception) {
+                    CrashLog.log(
+                        "InlineImage",
+                        "decoder failed mime=$mime url=$source bytes=${bytes.size}",
+                        e
+                    )
                 }
-                return drawable
             }
             // Still images, and GIFs below API 28 (first frame only). Decode
             // bounds first, then sample down to the fitted inline size; the

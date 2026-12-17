@@ -224,4 +224,60 @@ class ViewerHelpersTest {
         assertEquals(null, UiHelpers.inlineImageSize(100, 100, 0, 1000))
         assertEquals(null, UiHelpers.inlineImageSize(100, 100, 1000, 0))
     }
+
+    @Test
+    fun sniffImageMimeDetectsFormatsByMagicBytes() {
+        assertEquals(
+            "gif",
+            UiHelpers.sniffImageMime(byteArrayOf(0x47, 0x49, 0x46, 0x38, 0x39, 0x61))
+        )
+        assertEquals(
+            "jpeg",
+            UiHelpers.sniffImageMime(byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte()))
+        )
+        assertEquals(
+            "png",
+            UiHelpers.sniffImageMime(byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D))
+        )
+        assertEquals(
+            "webp",
+            UiHelpers.sniffImageMime(
+                byteArrayOf(0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50)
+            )
+        )
+    }
+
+    @Test
+    fun sniffImageMimeRejectsShortOrUnknownBytes() {
+        assertEquals(null, UiHelpers.sniffImageMime(byteArrayOf()))
+        assertEquals(null, UiHelpers.sniffImageMime(byteArrayOf(0x47, 0x49)))
+        assertEquals(null, UiHelpers.sniffImageMime("hello world!".toByteArray()))
+        // RIFF container without the WEBP form type (e.g. WAV) is not an image.
+        assertEquals(
+            null,
+            UiHelpers.sniffImageMime(
+                byteArrayOf(0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x41, 0x56, 0x45)
+            )
+        )
+    }
+
+    @Test
+    fun normalizeSubredditComboAcceptsValidCombos() {
+        assertEquals("pics+funny", UiHelpers.normalizeSubredditCombo("pics+funny"))
+        assertEquals("pics+funny", UiHelpers.normalizeSubredditCombo(" pics + funny "))
+        assertEquals("pics+funny", UiHelpers.normalizeSubredditCombo("r/pics+r/funny"))
+        assertEquals("pics", UiHelpers.normalizeSubredditCombo("pics"))
+        assertEquals("a+b", UiHelpers.normalizeSubredditCombo("a++b"))
+        assertEquals("AskReddit_2", UiHelpers.normalizeSubredditCombo("AskReddit_2"))
+    }
+
+    @Test
+    fun normalizeSubredditComboRejectsInvalidCombos() {
+        assertEquals(null, UiHelpers.normalizeSubredditCombo(""))
+        assertEquals(null, UiHelpers.normalizeSubredditCombo("   "))
+        assertEquals(null, UiHelpers.normalizeSubredditCombo("+"))
+        assertEquals(null, UiHelpers.normalizeSubredditCombo("bad name!"))
+        assertEquals(null, UiHelpers.normalizeSubredditCombo("pics+bad-name"))
+        assertEquals(null, UiHelpers.normalizeSubredditCombo("pics/funny"))
+    }
 }

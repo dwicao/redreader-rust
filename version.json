@@ -1,9 +1,9 @@
 {
-  "version": "1.63-rust14",
-  "versionCode": 182,
-  "tag": "v1.63-rust14",
-  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.63-rust14/RedReaderRust-v1.63-rust14.apk",
+  "version": "1.63-rust15",
+  "versionCode": 183,
+  "tag": "v1.63-rust15",
+  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.63-rust15/RedReaderRust-v1.63-rust15.apk",
   "sha256": "",
   "size": 0,
-  "releaseNotes": "Grid posts: title/subtitle inset from the edge (thumbnails stay full-bleed). Post meta row ellipsizes vote/comment counts so the 3-dot menu always fits. Top bar hides on scroll down and returns on scroll up. Contrast audit: Load more comments and other hardcoded grays now use theme colors readable in light mode. Comments screen gets a bottom-right FAB to jump between top-level comments (tap = next, long-press = previous)."
+  "releaseNotes": "GIFs in comments now display: GIF URLs are fetched as GIF (no WebP transcode), inline decode routes by sniffed format with a first-frame fallback, and failed downloads are evicted from cache. Custom Subreddits are back in the Feed menu (add/remove named subreddit combinations). Comments screen shows a single loading spinner. Grid cards no longer show the 3-dot button — long-press a card to open its menu instead."
 }

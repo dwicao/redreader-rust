@@ -104,8 +104,12 @@ class PostAdapter(
             for (tv in listOf(holder.title, holder.selftext, holder.subtitle)) {
                 tv.setPaddingRelative(textPad, tv.paddingTop, textPad, tv.paddingBottom)
             }
+            // No 3-dot button in grid: long-pressing the card opens the
+            // same menu (root long-click below).
+            holder.menuBtn.visibility = View.GONE
             holder.divider.visibility = View.VISIBLE
         } else {
+            holder.menuBtn.visibility = View.VISIBLE
             holder.root.setPaddingRelative(
                 (12 * density).toInt(), (10 * density).toInt(),
                 (12 * density).toInt(), (10 * density).toInt()

@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.content.res.Configuration
 import androidx.preference.PreferenceManager
+import org.json.JSONArray
+import org.json.JSONObject
 import java.util.UUID
 
 /**
@@ -35,6 +37,7 @@ object Prefs {
     private const val KEY_TOKEN_EXPIRY = "rr_rust_token_expiry"
     private const val KEY_ASSET_CLIENT_ID = "rr_rust_asset_client_id"
     private const val KEY_FAVOURITE_SUBS = "rr_rust_favourite_subreddits"
+    private const val KEY_CUSTOM_SUBS = "rr_rust_custom_subreddits"
     private const val KEY_HIDDEN_POSTS = "rr_rust_hidden_post_ids"
     private const val KEY_READ_POSTS = "rr_rust_read_post_ids"
     private const val KEY_NOTIFICATIONS = "rr_rust_message_notifications"
@@ -228,6 +231,38 @@ object Prefs {
 
     fun setFavouriteSubreddits(list: List<String>) {
         prefs.edit().putString(KEY_FAVOURITE_SUBS, list.joinToString("\n")).apply()
+    }
+
+    /** One named user-defined subreddit combination (e.g. "pics+funny"). */
+    data class CustomSubreddit(val name: String, val subreddits: String)
+
+    fun customSubreddits(): MutableList<CustomSubreddit> {
+        val raw = prefs.getString(KEY_CUSTOM_SUBS, "") ?: ""
+        if (raw.isEmpty()) return mutableListOf()
+        return try {
+            val arr = JSONArray(raw)
+            MutableList(arr.length()) { i ->
+                val obj = arr.getJSONObject(i)
+                CustomSubreddit(
+                    obj.optString("name", ""),
+                    obj.optString("subreddits", "")
+                )
+            }.filter { it.name.isNotEmpty() && it.subreddits.isNotEmpty() }.toMutableList()
+        } catch (e: Exception) {
+            mutableListOf()
+        }
+    }
+
+    fun setCustomSubreddits(list: List<CustomSubreddit>) {
+        val arr = JSONArray()
+        for (entry in list) {
+            arr.put(
+                JSONObject()
+                    .put("name", entry.name)
+                    .put("subreddits", entry.subreddits)
+            )
+        }
+        prefs.edit().putString(KEY_CUSTOM_SUBS, arr.toString()).apply()
     }
 
     fun hiddenPostIds(): Set<String> =

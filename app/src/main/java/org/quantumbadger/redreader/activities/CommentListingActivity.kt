@@ -113,7 +113,8 @@ open class CommentListingActivity : BaseActivity(), CommentAdapter.Callbacks {
     }
 
     private fun load(fresh: Boolean) {
-        progress.visibility = View.VISIBLE
+        // Single indicator only: the SwipeRefresh spinner (the layout
+        // ProgressBar stays gone on this screen).
         swipe.isRefreshing = true
         apiCall(
             block = {
@@ -144,7 +145,6 @@ open class CommentListingActivity : BaseActivity(), CommentAdapter.Callbacks {
                 emptyText.text = e.message ?: "Failed to load comments"
             },
             onFinally = {
-                progress.visibility = View.GONE
                 swipe.isRefreshing = false
             }
         )

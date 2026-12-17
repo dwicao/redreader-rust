@@ -5,6 +5,7 @@ import android.os.Bundle
 import android.view.Menu
 import android.view.MenuItem
 import android.widget.EditText
+import android.widget.LinearLayout
 import androidx.appcompat.app.AlertDialog
 import org.json.JSONObject
 import org.quantumbadger.redreader.AccountManager
@@ -66,6 +67,10 @@ class MainActivity : ListingActivity() {
         feed.add(0, FEED_ALL, 0, "r/all")
         feed.add(0, FEED_GOTO, 0, "Go to subreddit…")
         feed.add(0, FEED_FAVOURITES, 0, "Favourites…")
+        Prefs.customSubreddits().forEachIndexed { index, entry ->
+            feed.add(0, FEED_CUSTOM_BASE + index, 10 + index, entry.name)
+        }
+        feed.add(0, FEED_CUSTOM_MANAGE, 90, "Manage custom subreddits…")
         menu.add(0, MENU_SEARCH_POSTS, 3, "Search posts…")
         menu.add(0, MENU_SAVED, 4, "Saved posts")
         menu.add(0, MENU_INBOX, 5, "Inbox").isVisible = AccountManager.isLoggedIn()
@@ -88,6 +93,12 @@ class MainActivity : ListingActivity() {
             FEED_ALL -> { switchFeed("all", ""); true }
             FEED_GOTO -> { showGoToSubredditDialog(); true }
             FEED_FAVOURITES -> { showFavouritesDialog(); true }
+            FEED_CUSTOM_MANAGE -> { showCustomSubredditsDialog(); true }
+            in (FEED_CUSTOM_BASE..(FEED_CUSTOM_BASE + 999)) -> {
+                val entry = Prefs.customSubreddits().getOrNull(item.itemId - FEED_CUSTOM_BASE)
+                if (entry != null) switchFeed("combination", entry.subreddits)
+                true
+            }
             MENU_SEARCH_POSTS -> { showSearchPostsDialog(); true }
             MENU_SAVED -> {
                 if (requireLogin()) {
@@ -149,6 +160,71 @@ class MainActivity : ListingActivity() {
                     .removePrefix("r/").removePrefix("/")
                     .substringBefore("/")
                 if (name.isNotEmpty()) switchFeed("subreddit", name)
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun showCustomSubredditsDialog() {
+        val customs = Prefs.customSubreddits()
+        val labels = customs.map { "${it.name}  (r/${it.subreddits})" } +
+            "＋ Add custom subreddit…"
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Custom subreddits")
+            .setItems(labels.toTypedArray()) { _, which ->
+                if (which < customs.size) {
+                    switchFeed("combination", customs[which].subreddits)
+                } else {
+                    showAddCustomSubredditDialog()
+                }
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+        // Long-press an entry to delete it.
+        dialog.listView.setOnItemLongClickListener { _, position, _, _ ->
+            if (position < customs.size) {
+                val removed = customs.removeAt(position)
+                Prefs.setCustomSubreddits(customs)
+                UiHelpers.toast(this, "Removed ${removed.name}")
+                invalidateOptionsMenu()
+                dialog.dismiss()
+                showCustomSubredditsDialog()
+                true
+            } else {
+                false
+            }
+        }
+    }
+
+    private fun showAddCustomSubredditDialog() {
+        val nameInput = EditText(this).apply { hint = "Name (e.g. Frontpage mix)" }
+        val subsInput = EditText(this).apply {
+            hint = "Subreddits joined with + (e.g. pics+funny)"
+        }
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(48, 24, 48, 0)
+            addView(nameInput)
+            addView(subsInput)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Add custom subreddit")
+            .setView(layout)
+            .setPositiveButton("Add") { _, _ ->
+                val name = nameInput.text.toString().trim().replace("\n", " ")
+                val combo = UiHelpers.normalizeSubredditCombo(subsInput.text.toString())
+                if (name.isEmpty() || combo == null) {
+                    UiHelpers.toast(this, "Enter a name and a valid subreddit combination")
+                } else {
+                    val customs = Prefs.customSubreddits()
+                    val entry = Prefs.CustomSubreddit(name, combo)
+                    if (entry !in customs) {
+                        customs.add(entry)
+                        Prefs.setCustomSubreddits(customs)
+                        invalidateOptionsMenu()
+                        UiHelpers.toast(this, "Added $name")
+                    }
+                }
             }
             .setNegativeButton(android.R.string.cancel, null)
             .show()
@@ -263,6 +339,8 @@ class MainActivity : ListingActivity() {
         private const val FEED_ALL = 6003
         private const val FEED_GOTO = 6004
         private const val FEED_FAVOURITES = 6005
+        private const val FEED_CUSTOM_BASE = 6100
+        private const val FEED_CUSTOM_MANAGE = 6999
         private const val MENU_SEARCH_POSTS = 2002
         private const val MENU_SAVED = 2003
         private const val MENU_INBOX = 2004

@@ -103,7 +103,15 @@ object ImageLoader {
             conn.connectTimeout = 30000
             conn.readTimeout = 60000
             conn.setRequestProperty("User-Agent", AccountManager.userAgent)
-            conn.setRequestProperty("Accept", "image/webp,image/avif,image/*;q=0.8")
+            // GIFs must come back as GIF bytes: preferring webp/avif here
+            // makes CDNs transcode them into animated WebP, which older
+            // ImageDecoder versions cannot decode inline.
+            val accept = if (UiHelpers.isGifUrl(url)) {
+                "image/gif,image/*;q=0.8"
+            } else {
+                "image/webp,image/avif,image/*;q=0.8"
+            }
+            conn.setRequestProperty("Accept", accept)
             if (conn.responseCode !in 200..299) return null
             conn.inputStream.use { it.readBytes() }
         } catch (e: Exception) {

@@ -244,8 +244,13 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
     private fun loadPage(fresh: Boolean, showRefresh: Boolean) {
         if (loading) return
         loading = true
-        swipe.isRefreshing = showRefresh
-        if (posts.isEmpty() && commentRows.isEmpty()) progress.visibility = View.VISIBLE
+        // Single indicator at a time: center progress on an empty first
+        // load, otherwise the SwipeRefresh spinner.
+        if (posts.isEmpty() && commentRows.isEmpty()) {
+            progress.visibility = View.VISIBLE
+        } else {
+            swipe.isRefreshing = showRefresh
+        }
         val after = afterCursor ?: ""
         val count = if (useCommentsAdapter()) commentRows.size else posts.size
         val args = buildListingArgs(after, count)
