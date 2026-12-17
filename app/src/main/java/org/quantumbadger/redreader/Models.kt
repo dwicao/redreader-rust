@@ -74,11 +74,11 @@ data class RustPost(
     /** Sibling `DASH_audio.mp4` for Reddit videos ("" = no separate track). */
     val mediaAudioUrl: String = "",
     /** DASH manifest for Reddit videos ("" = not a Reddit-hosted video). */
-    val mediaDashUrl: String = ""
-) {
-    val isGallery: Boolean get() = galleryItems.isNotEmpty()
+    val mediaDashUrl: String = "",
     /** HD source computed by the Rust core at parse time (see util.full_image_url). */
     val fullImageUrl: String = ""
+) {
+    val isGallery: Boolean get() = galleryItems.isNotEmpty()
 
     val displayImageUrl: String
         get() = when {
