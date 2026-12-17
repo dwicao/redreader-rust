@@ -1,9 +1,9 @@
 {
-  "version": "1.63-rust33",
-  "versionCode": 201,
-  "tag": "v1.63-rust33",
-  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.63-rust33/RedReaderRust-v1.63-rust33.apk",
+  "version": "1.63-rust34",
+  "versionCode": 202,
+  "tag": "v1.63-rust34",
+  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.63-rust34/RedReaderRust-v1.63-rust34.apk",
   "sha256": "",
   "size": 0,
-  "releaseNotes": "Big parity release closing the behaviour gaps found by deep comparison with the original app. New actions: Report (posts and comments), Block/Unblock user (Reddit API plus local hiding) and subreddit, Mark read/unread (also automatic on scroll), Favourite subreddit, Subscribe/Unsubscribe, Edit and Delete your own posts, Properties dialog (posts and comments), Share comment, Collapse thread, Message author, Open original source post, and a user profile dialog. Comment threads now honour blocked-user hiding, bot/sticky/reaction-GIF auto-collapse, low-score/few-comment hiding, and minimum score. The main menu gains Subscribed subreddits and Multireddits dialogs, and search gains an optional In subreddit scope. Settings are now wired instead of decorative: roughly 120 preference keys take effect (tap/long-press actions, swipe-to-refresh, keep-screen-awake, block screenshots, screen orientation, toolbar auto-hide and floating toolbars, indent lines with colours, line spacing, own-username highlighting, subtitle/header item selection computed in Rust, thumbnail NSFW/spoiler modes and sizes, hi-res thumbnails, pre-caching, cache max-age for listings/images/entries, inline comment media mode/height/autoplay, video autoplay/loop/mute/controls, aspect-ratio indicator, keyboard/share domain options, notifications switch, internal browser and Custom Tabs routing for external links, and user/multireddit default sorts). Compose screens gain a Markdown preview, formatting helpers (bold/italic/link/quote/code), and saved drafts. Settings also gain blocked user/subreddit management, a test notification, and SAF-based preferences backup/restore. Tor and custom-DNS entries were removed from the network screen (never wired). Multi-account, tablet two-pane, bezel/fling gestures, and menu customisation remain unimplemented."
+  "releaseNotes": "Fixes thumbnails showing the wrong post's image while scrolling: on a cache miss the recycled row's previous bitmap is now cleared immediately and a loading spinner is shown until the image arrives; failed downloads leave an empty thumbnail instead of a stale image. Views are now tagged with the full cache key (URL + size bucket) so a late completion can never land on a row recycled to a different post or size. Cached images still appear instantly with no spinner."
 }

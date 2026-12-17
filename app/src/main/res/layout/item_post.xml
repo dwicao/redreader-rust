@@ -46,6 +46,18 @@
             android:contentDescription="@string/app_name"
             android:scaleType="fitCenter" />
 
+        <!-- Shown while the thumbnail downloads/decodes on a cache miss;
+             a real ProgressBar (not an ImageView drawable) so the
+             indeterminate animation is guaranteed to run. -->
+        <ProgressBar
+            android:id="@+id/thumb_progress"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:layout_gravity="center"
+            android:indeterminate="true"
+            android:indeterminateTint="?attr/colorAccent"
+            android:visibility="gone" />
+
         <ImageView
             android:id="@+id/play_badge"
             android:layout_width="56dp"

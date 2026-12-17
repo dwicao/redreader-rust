@@ -7,6 +7,7 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
+import android.widget.ProgressBar
 import android.widget.TextView
 import android.util.TypedValue
 import androidx.core.content.ContextCompat
@@ -123,6 +124,7 @@ class PostAdapter(
         val subtitle: TextView = view.findViewById(R.id.subtitle)
         val thumbContainer: View = view.findViewById(R.id.thumb_container)
         val thumb: ImageView = view.findViewById(R.id.thumb)
+        val thumbProgress: ProgressBar = view.findViewById(R.id.thumb_progress)
         val playBadge: ImageView = view.findViewById(R.id.play_badge)
         val galleryBadge: TextView = view.findViewById(R.id.gallery_badge)
         val voteUp: TextView = view.findViewById(R.id.vote_up)
@@ -235,7 +237,18 @@ class PostAdapter(
             applyThumbHeight(holder, row)
             val loadDimension =
                 (effectiveTargetPx * thumbRatio).toInt().coerceAtLeast(1)
-            ImageLoader.load(context, imageUrl, holder.thumb, maxDimension = loadDimension)
+            // Spinner while loading; cache hits finish synchronously and
+            // failures end loading too. The tag check keeps a recycled
+            // holder from toggling another row's spinner.
+            holder.thumbProgress.visibility = View.GONE
+            ImageLoader.load(
+                context, imageUrl, holder.thumb, maxDimension = loadDimension
+            ) { key, loading, _ ->
+                if (holder.thumb.tag == key) {
+                    holder.thumbProgress.visibility =
+                        if (loading) View.VISIBLE else View.GONE
+                }
+            }
             // Precache the next few posts' thumbnails (Settings -> Cache).
             if (precacheAllowed) {
                 for (j in 1..3) {
@@ -263,6 +276,8 @@ class PostAdapter(
             }
         } else {
             holder.thumbContainer.visibility = View.GONE
+            holder.thumbProgress.visibility = View.GONE
+            holder.thumb.setImageBitmap(null)
             holder.thumb.tag = null
         }
 

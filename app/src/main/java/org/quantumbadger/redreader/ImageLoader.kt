@@ -15,7 +15,11 @@ import java.util.concurrent.Executors
 /**
  * Minimal image loader (memory + disk cache, HttpURLConnection, downsampled
  * decode) replacing Picasso in the original app. Views are tagged with the
- * URL they are waiting for so recycled rows never show stale bitmaps.
+ * cache key (`url@maxDimension`) they are waiting for so recycled rows
+ * never show stale bitmaps: on a cache miss the previous bitmap is cleared
+ * immediately (a recycled row must never keep showing the previous post's
+ * image while the new one loads), and a failed download leaves the view
+ * cleared instead of showing whatever the holder had before.
  */
 object ImageLoader {
 
@@ -33,37 +37,72 @@ object ImageLoader {
     private fun cacheKey(url: String, maxDimension: Int): String = "$url@$maxDimension"
 
     /** Views waiting on an in-flight load, per cache key (coalescing:
-     *  N rows showing the same URL share one download+decode). */
-    private val inFlight = mutableMapOf<String, MutableList<ImageView>>()
+     *  N rows showing the same URL share one download+decode). Each waiter
+     *  carries its own optional state listener. */
+    private val inFlight = mutableMapOf<
+        String, MutableList<Pair<ImageView, ((String, Boolean, Boolean) -> Unit)?>>
+        >()
 
-    fun load(context: Context, url: String, view: ImageView, maxDimension: Int = 2048) {
+    /**
+     * Load [url] into [view] (called on the main thread).
+     *
+     * [onState] receives `(key, loading, success)`:
+     * - cache hit: once with `loading=false, success=true` (synchronous);
+     * - cache miss: `loading=true` immediately (at which point the view's
+     *   previous bitmap has already been cleared), then `loading=false`
+     *   with `success` reporting whether a bitmap was delivered. Failed
+     *   loads leave the view cleared, never showing a stale image.
+     * Notifications are only delivered while the view's tag still equals
+     * [key] (i.e. the view has not been recycled to another row).
+     */
+    fun load(
+        context: Context,
+        url: String,
+        view: ImageView,
+        maxDimension: Int = 2048,
+        onState: ((key: String, loading: Boolean, success: Boolean) -> Unit)? = null
+    ) {
         if (url.isEmpty()) {
+            view.tag = null
             view.setImageBitmap(null)
             return
         }
-        view.tag = url
         val key = cacheKey(url, maxDimension.coerceAtLeast(1))
+        view.tag = key
         memoryCache.get(key)?.let {
             view.setImageBitmap(it)
+            onState?.invoke(key, false, true)
             return
         }
+        // Cache miss: clear whatever a recycled holder was showing and
+        // report loading right away, before the async download starts.
+        view.setImageBitmap(null)
+        onState?.invoke(key, true, false)
+        var launch = false
         synchronized(inFlight) {
-            inFlight[key]?.let { waiters ->
-                waiters.add(view)
-                return
+            val waiters = inFlight[key]
+            if (waiters != null) {
+                waiters.add(view to onState)
+            } else {
+                inFlight[key] = mutableListOf(view to onState)
+                launch = true
             }
-            inFlight[key] = mutableListOf(view)
         }
+        if (!launch) return
         executor.execute {
             // Decode near the displayed size: full-width rows pass their
             // pixel width, grid columns stay cheap (less churn/pressure).
-            val bitmap = loadBitmap(context, url, maxDimension.coerceAtLeast(1))
+            val bitmap = runCatching {
+                loadBitmap(context, url, maxDimension.coerceAtLeast(1))
+            }.getOrNull()
             val waiters = synchronized(inFlight) { inFlight.remove(key) }.orEmpty()
-            if (bitmap != null) {
-                for (waiting in waiters) {
-                    mainHandler.post {
-                        if (waiting.tag == url) waiting.setImageBitmap(bitmap)
-                    }
+            mainHandler.post {
+                for ((waiting, listener) in waiters) {
+                    if (waiting.tag != key) continue
+                    if (bitmap != null) waiting.setImageBitmap(bitmap)
+                    // On failure the view stays cleared (done above on
+                    // the miss path) — no stale bitmap survives.
+                    listener?.invoke(key, false, bitmap != null)
                 }
             }
         }
