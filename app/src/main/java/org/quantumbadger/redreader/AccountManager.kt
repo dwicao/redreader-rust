@@ -21,10 +21,11 @@ object AccountManager {
     private const val ME_URL = "https://oauth.reddit.com/api/v1/me"
 
     val userAgent: String
-        get() {
-            val user = Prefs.username ?: "anonymous"
-            return "android:org.quantumbadger.redreader:1.63-rust1 (by /u/$user)"
-        }
+        get() = RustCore.callString(
+            "oauth.user_agent",
+            JSONObject().put("username", Prefs.username ?: ""),
+            "text"
+        )
 
     fun isLoggedIn(): Boolean = !Prefs.username.isNullOrEmpty()
 
@@ -54,8 +55,15 @@ object AccountManager {
     fun ensureAccessToken(context: Context, forceRefresh: Boolean = false): String {
         val nowSec = System.currentTimeMillis() / 1000
         val existing = Prefs.accessToken
-        if (!forceRefresh && !existing.isNullOrEmpty() && nowSec < Prefs.tokenExpiryEpochSec - 60) {
-            return existing
+        if (!forceRefresh && !existing.isNullOrEmpty()) {
+            val usable = RustCore.call(
+                "oauth.token_usable",
+                JSONObject()
+                    .put("hasToken", true)
+                    .put("nowSec", nowSec)
+                    .put("expiry", Prefs.tokenExpiryEpochSec)
+            ).optBoolean("usable")
+            if (usable) return existing
         }
         val refresh = Prefs.refreshToken
         if (!refresh.isNullOrEmpty()) {
@@ -104,13 +112,18 @@ object AccountManager {
         if (code !in 200..299) {
             throw AuthException("Token request failed (HTTP $code): $text")
         }
-        val json = JSONObject(text)
-        val token = json.optString("access_token")
+        val parsed = RustCore.call(
+            "oauth.parse_token_response",
+            JSONObject()
+                .put("text", text)
+                .put("nowSec", System.currentTimeMillis() / 1000)
+        )
+        val token = parsed.optString("accessToken")
         if (token.isEmpty()) throw AuthException("Token response had no access_token: $text")
         Prefs.accessToken = token
-        Prefs.tokenExpiryEpochSec =
-            System.currentTimeMillis() / 1000 + json.optLong("expires_in", 3600)
-        json.optString("refresh_token").takeIf { it.isNotEmpty() }?.let { Prefs.refreshToken = it }
+        Prefs.tokenExpiryEpochSec = parsed.optLong("expiry")
+        parsed.optString("refreshToken").takeIf { it.isNotEmpty() }
+            ?.let { Prefs.refreshToken = it }
         return token
     }
 
@@ -131,8 +144,9 @@ object AccountManager {
             setRequestProperty("User-Agent", userAgent)
         }
         val text = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-        val me = JSONObject(text)
-        val name = me.optString("name")
+        val name = RustCore.callString(
+            "oauth.me_username", JSONObject().put("text", text), "name"
+        )
         if (name.isEmpty()) throw AuthException("Could not fetch username: $text")
         Prefs.username = name
     }

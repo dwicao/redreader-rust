@@ -528,6 +528,23 @@ pub fn parse_comments(root: &Value) -> Value {
     })
 }
 
+/// Parse a `/api/morechildren` response (`json.data.things`) by wrapping
+/// the things in a synthetic listing and normalizing like a listing.
+pub fn parse_morechildren(root: &Value) -> Value {
+    let things = root
+        .get("json")
+        .and_then(|j| j.get("data"))
+        .and_then(|d| d.get("things"))
+        .and_then(|t| t.as_array())
+        .cloned()
+        .unwrap_or_default();
+    let synthetic = json!({
+        "kind": "Listing",
+        "data": {"after": null, "children": things},
+    });
+    parse_listing(&synthetic)
+}
+
 /// Parse `/r/<sub>/about.json` (a t5 thing).
 pub fn parse_subreddit_about(root: &Value) -> Value {
     let data = root.get("data").unwrap_or(root);
@@ -677,5 +694,26 @@ mod tests {
         assert_eq!(items[0]["depth"], 0);
         assert_eq!(items[1]["depth"], 1);
         assert_eq!(items[0]["score"], 2);
+    }
+
+    #[test]
+    fn morechildren_things_parse_as_items() {
+        let root = json!({
+            "json": {"data": {"things": [
+                {"kind": "t1", "data": {
+                    "id": "c9", "name": "t1_c9", "author": "a", "body": "loaded",
+                    "created_utc": 1700000002.0, "ups": 5, "downs": 0,
+                    "link_id": "t3_p1", "replies": ""
+                }}
+            ]}}
+        });
+        let parsed = parse_morechildren(&root);
+        let items = parsed["items"].as_array().unwrap();
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0]["kind"], "comment");
+        assert_eq!(items[0]["body"], "loaded");
+        // Missing things array parses to an empty listing, not an error.
+        let empty = parse_morechildren(&json!({}));
+        assert_eq!(empty["items"].as_array().unwrap().len(), 0);
     }
 }

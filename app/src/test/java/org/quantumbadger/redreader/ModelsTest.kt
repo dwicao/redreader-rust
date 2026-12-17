@@ -68,11 +68,4 @@ class ModelsTest {
         assertEquals("https://i.redd.it/540.jpg", post.previewResolutionDetails[1].url)
         assertEquals(3, post.previewResolutions.size)
     }
-
-    @Test
-    fun splitSortSplitsTimeFilter() {
-        assertEquals("controversial" to "week", Prefs.splitSort("controversial_week"))
-        assertEquals("hot" to "", Prefs.splitSort("hot"))
-        assertEquals("top" to "day", Prefs.splitSort("top_day"))
-    }
 }

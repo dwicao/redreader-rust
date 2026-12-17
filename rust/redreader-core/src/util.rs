@@ -414,6 +414,135 @@ pub fn parse_version_json(text: &str, current_code: i64) -> Result<Value, String
     }))
 }
 
+/// `controversial_week` -> ("controversial", "week"); `top_day` likewise.
+pub fn split_sort(value: &str) -> (String, String) {
+    match value.splitn(2, '_').collect::<Vec<_>>().as_slice() {
+        [a, b] => (a.to_string(), b.to_string()),
+        _ => (value.to_string(), String::new()),
+    }
+}
+
+/// Post layout columns from Appearance settings: grid_2/3/4 -> 2/3/4,
+/// everything else (including "list") -> 1.
+pub fn post_layout_columns(value: &str) -> i64 {
+    match value {
+        "grid_2" => 2,
+        "grid_3" => 3,
+        "grid_4" => 4,
+        _ => 1,
+    }
+}
+
+/// Posts per page request: R25 -> 25, R50 -> 50, everything else
+/// (including "ALL") -> 100, the API maximum.
+pub fn post_count(value: &str) -> i64 {
+    match value {
+        "R25" => 25,
+        "R50" => 50,
+        _ => 100,
+    }
+}
+
+/// Theme kind decision for a settings value: "dark" |
+/// "dark_lowcontrast" | "light_green" | "light_blue" | "light_ltblue" |
+/// "light_orange" | "light_red". The shell maps kinds to style resources.
+pub fn theme_kind(value: &str, is_night: bool) -> &'static str {
+    match value {
+        "night" => "dark",
+        "night_lowcontrast" => "dark_lowcontrast",
+        "green" => "light_green",
+        "blue" => "light_blue",
+        "ltblue" => "light_ltblue",
+        "orange" => "light_orange",
+        "auto" => {
+            if is_night {
+                "dark"
+            } else {
+                "light_red"
+            }
+        }
+        _ => "light_red",
+    }
+}
+
+/// Whether a settings theme value counts as dark.
+pub fn theme_is_dark(value: &str, is_night: bool) -> bool {
+    match value {
+        "night" | "night_lowcontrast" => true,
+        "auto" => is_night,
+        _ => false,
+    }
+}
+
+/// Splits a newline-joined id list; optionally drops empty entries.
+pub fn parse_id_list(text: &str, filter_empty: bool) -> Vec<String> {
+    text.split('\n')
+        .filter(|s| !filter_empty || !s.is_empty())
+        .map(|s| s.to_string())
+        .collect()
+}
+
+/// Serializes an id list as newline-joined text.
+pub fn serialize_id_list(ids: &[String]) -> String {
+    ids.join("\n")
+}
+
+/// Appends `id` to a newline-joined id list (no duplicate if already
+/// present), keeping only the last `cap` entries; returns the new text.
+pub fn append_id_capped(text: &str, id: &str, cap: usize) -> String {
+    let mut ids: Vec<String> = Vec::new();
+    for existing in parse_id_list(text, true) {
+        if !ids.contains(&existing) {
+            ids.push(existing);
+        }
+    }
+    if !ids.iter().any(|x| x == id) {
+        ids.push(id.to_string());
+    }
+    let start = ids.len().saturating_sub(cap);
+    serialize_id_list(&ids[start..])
+}
+
+/// Parses the stored custom-subreddits JSON array, dropping entries with
+/// an empty name or combination. Invalid JSON yields an empty list.
+pub fn parse_custom_subs(text: &str) -> Vec<Value> {
+    let Ok(arr) = serde_json::from_str::<Value>(text) else {
+        return Vec::new();
+    };
+    let Some(items) = arr.as_array() else {
+        return Vec::new();
+    };
+    items
+        .iter()
+        .filter_map(|o| {
+            let name = o.get("name").and_then(|v| v.as_str()).unwrap_or("");
+            let subs = o.get("subreddits").and_then(|v| v.as_str()).unwrap_or("");
+            if name.is_empty() || subs.is_empty() {
+                None
+            } else {
+                Some(json!({"name": name, "subreddits": subs}))
+            }
+        })
+        .collect()
+}
+
+/// Serializes custom-subreddit entries as a JSON array string.
+pub fn serialize_custom_subs(entries: &[Value]) -> String {
+    let cleaned: Vec<Value> = entries
+        .iter()
+        .filter_map(|o| {
+            if !o.is_object() {
+                return None;
+            }
+            Some(json!({
+                "name": o.get("name").and_then(|v| v.as_str()).unwrap_or(""),
+                "subreddits": o.get("subreddits").and_then(|v| v.as_str()).unwrap_or(""),
+            }))
+        })
+        .collect();
+    Value::Array(cleaned).to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -550,6 +679,61 @@ mod tests {
         assert_eq!(resolve_font_scale("", ""), 1.0);
         assert_eq!(resolve_font_scale("junk", "0"), 1.0);
         assert_eq!(resolve_font_scale("0", "-1"), 1.0);
+    }
+
+    #[test]
+    fn prefs_decision_cases() {
+        assert_eq!(split_sort("controversial_week"), ("controversial".into(), "week".into()));
+        assert_eq!(split_sort("hot"), ("hot".into(), "".into()));
+        assert_eq!(split_sort("top_day"), ("top".into(), "day".into()));
+        assert_eq!(split_sort("a_b_c"), ("a".into(), "b_c".into()));
+        assert_eq!(post_layout_columns("grid_2"), 2);
+        assert_eq!(post_layout_columns("grid_3"), 3);
+        assert_eq!(post_layout_columns("grid_4"), 4);
+        assert_eq!(post_layout_columns("list"), 1);
+        assert_eq!(post_layout_columns("junk"), 1);
+        assert_eq!(post_count("R25"), 25);
+        assert_eq!(post_count("R50"), 50);
+        assert_eq!(post_count("ALL"), 100);
+        assert_eq!(post_count("junk"), 100);
+        assert_eq!(theme_kind("night", false), "dark");
+        assert_eq!(theme_kind("night_lowcontrast", false), "dark_lowcontrast");
+        assert_eq!(theme_kind("auto", true), "dark");
+        assert_eq!(theme_kind("auto", false), "light_red");
+        assert_eq!(theme_kind("blue", true), "light_blue");
+        assert_eq!(theme_kind("red", false), "light_red");
+        assert!(theme_is_dark("night", false));
+        assert!(theme_is_dark("auto", true));
+        assert!(!theme_is_dark("auto", false));
+        assert!(!theme_is_dark("orange", true));
+    }
+
+    #[test]
+    fn id_list_cases() {
+        assert_eq!(parse_id_list("", true), Vec::<String>::new());
+        assert_eq!(parse_id_list("a\nb\n", true), vec!["a", "b"]);
+        assert_eq!(parse_id_list("a\n\nb", false), vec!["a", "", "b"]);
+        assert_eq!(serialize_id_list(&["a".into(), "b".into()]), "a\nb");
+        // Append new, dedupe existing, cap keeps the last entries.
+        assert_eq!(append_id_capped("", "x", 2000), "x");
+        assert_eq!(append_id_capped("a\nb", "c", 2000), "a\nb\nc");
+        assert_eq!(append_id_capped("a\nb", "a", 2000), "a\nb");
+        assert_eq!(append_id_capped("a\nb\nc", "d", 2), "c\nd");
+        assert_eq!(append_id_capped("a\na\nb", "c", 2000), "a\nb\nc");
+    }
+
+    #[test]
+    fn custom_subs_roundtrip() {
+        let text = r#"[{"name":"Mix","subreddits":"pics+funny"},{"name":"","subreddits":"x"},{"name":"Y","subreddits":""}]"#;
+        let parsed = parse_custom_subs(text);
+        assert_eq!(parsed.len(), 1);
+        assert_eq!(parsed[0]["name"], "Mix");
+        let serialized = serialize_custom_subs(&parsed);
+        let reparsed = parse_custom_subs(&serialized);
+        assert_eq!(reparsed, parsed);
+        assert_eq!(parse_custom_subs("not json").len(), 0);
+        assert_eq!(parse_custom_subs("{}").len(), 0);
+        assert_eq!(serialize_custom_subs(&[]), "[]");
     }
 
     #[test]

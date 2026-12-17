@@ -10,6 +10,7 @@
 // blocks, whose tt-muncher expansion exceeds the default recursion limit.
 #![recursion_limit = "512"]
 
+pub mod api;
 pub mod filter;
 pub mod markdown;
 pub mod models;
@@ -79,6 +80,12 @@ pub fn dispatch(method: &str, args: &Value) -> Result<Value, String> {
             let root: Value = serde_json::from_str(&text)
                 .map_err(|e| format!("invalid rules JSON: {e}"))?;
             Ok(models::parse_subreddit_rules(&root))
+        }
+        "reddit.parse_morechildren" => {
+            let text = arg_str(args, "json")?;
+            let root: Value = serde_json::from_str(&text)
+                .map_err(|e| format!("invalid morechildren JSON: {e}"))?;
+            Ok(models::parse_morechildren(&root))
         }
         "reddit.gallery_items" => {
             // args.json is a single post's data object.
@@ -154,6 +161,125 @@ pub fn dispatch(method: &str, args: &Value) -> Result<Value, String> {
         }
         "oauth.basic_auth" => Ok(json!({"header": oauth::basic_auth_header(&arg_str(args, "clientId")?)})),
         "oauth.redirect_uri" => Ok(json!({"uri": oauth::REDIRECT_URI})),
+        "oauth.parse_token_response" => Ok(oauth::parse_token_response(
+            &arg_str(args, "text")?,
+            arg_i64_default(args, "nowSec", 0),
+        )?),
+        "oauth.token_usable" => Ok(json!({
+            "usable": oauth::token_usable(
+                args.get("hasToken").and_then(|v| v.as_bool()).unwrap_or(false),
+                arg_i64_default(args, "nowSec", 0),
+                arg_i64_default(args, "expiry", 0)
+            )
+        })),
+        "oauth.me_username" => Ok(json!({"name": oauth::me_username(&arg_str(args, "text")?)})),
+        "oauth.user_agent" => Ok(json!({
+            "text": oauth::user_agent(&args.get("username").and_then(|v| v.as_str()).unwrap_or(""))
+        })),
+
+        // --- API request building (HTTP happens in Kotlin) ---
+        "api.form_body" => {
+            let fields: Vec<Vec<String>> = arg_value(args, "fields")?
+                .as_array()
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|f| f.as_array())
+                        .map(|pair| {
+                            pair.iter()
+                                .filter_map(|v| v.as_str().map(|s| s.to_string()))
+                                .collect()
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            Ok(json!({"body": api::encode_form(&fields)}))
+        }
+        "api.vote" => Ok(api::vote(
+            &arg_str(args, "fullname")?,
+            arg_i64_default(args, "dir", 0),
+        )),
+        "api.save" => Ok(api::save_undo(
+            &arg_str(args, "fullname")?,
+            args.get("undo").and_then(|v| v.as_bool()).unwrap_or(false),
+        )),
+        "api.hide" => Ok(api::hide(&arg_str(args, "fullname")?)),
+        "api.subscribe" => Ok(api::subscribe(
+            &arg_str(args, "sr")?,
+            args.get("subscribe").and_then(|v| v.as_bool()).unwrap_or(false),
+        )),
+        "api.comment" => Ok(api::comment(&arg_str(args, "thingId")?, &arg_str(args, "text")?)),
+        "api.edit" => Ok(api::edit(&arg_str(args, "thingId")?, &arg_str(args, "text")?)),
+        "api.delete" => Ok(api::delete_thing(&arg_str(args, "fullname")?)),
+        "api.submit" => Ok(api::submit(
+            &arg_str(args, "subreddit")?,
+            &arg_str(args, "kind")?,
+            &arg_str(args, "title")?,
+            &args.get("text").and_then(|v| v.as_str()).unwrap_or(""),
+            &args.get("url").and_then(|v| v.as_str()).unwrap_or(""),
+            args.get("nsfw").and_then(|v| v.as_bool()).unwrap_or(false),
+            args.get("spoiler").and_then(|v| v.as_bool()).unwrap_or(false),
+        )),
+        "api.compose" => Ok(api::compose(
+            &arg_str(args, "to")?,
+            &arg_str(args, "subject")?,
+            &arg_str(args, "text")?,
+        )),
+        "api.mark_read" => Ok(api::mark_read(&arg_str(args, "fullname")?)),
+        "api.mark_all_read" => Ok(api::mark_all_read()),
+        "api.morechildren" => {
+            let children: Vec<String> = arg_value(args, "children")?
+                .as_array()
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|v| v.as_str().map(|s| s.to_string()))
+                        .collect()
+                })
+                .unwrap_or_default();
+            Ok(api::morechildren(
+                &arg_str(args, "linkFullname")?,
+                &children,
+                &args.get("sort").and_then(|v| v.as_str()).unwrap_or(""),
+            ))
+        }
+        "api.subreddit_about_path" => Ok(json!({
+            "path": api::subreddit_about_path(&arg_str(args, "subreddit")?)
+        })),
+        "api.subreddit_rules_path" => Ok(json!({
+            "path": api::subreddit_rules_path(&arg_str(args, "subreddit")?)
+        })),
+        "api.user_about_path" => Ok(json!({
+            "path": api::user_about_path(&arg_str(args, "username")?)
+        })),
+        "api.retry_decision" => Ok(json!({
+            "action": api::retry_decision(
+                arg_i64_default(args, "code", 0),
+                arg_i64_default(args, "attempt", 0)
+            )
+        })),
+        "api.check_json_errors" => Ok(json!({
+            "error": api::check_json_errors(arg_value(args, "json")?)
+        })),
+        "api.submit_result_name" => Ok(json!({
+            "name": api::submit_result_name(arg_value(args, "json")?)
+        })),
+        "api.filter_settings" => {
+            let hidden: Vec<String> = args
+                .get("hiddenIds")
+                .and_then(|v| v.as_array())
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|v| v.as_str().map(|s| s.to_string()))
+                        .collect()
+                })
+                .unwrap_or_default();
+            Ok(json!({
+                "settings": api::filter_settings(
+                    args.get("hideNsfw").and_then(|v| v.as_bool()).unwrap_or(false),
+                    &args.get("postType").and_then(|v| v.as_str()).unwrap_or("all"),
+                    &hidden
+                )
+            }))
+        }
 
         // --- Utilities ---
         "util.urlencode" => Ok(json!({"text": util::url_encode(&arg_str(args, "text")?)})),
@@ -234,6 +360,62 @@ pub fn dispatch(method: &str, args: &Value) -> Result<Value, String> {
             &arg_str(args, "text")?,
             arg_i64_default(args, "currentCode", 0),
         )?),
+
+        // --- Preference value parsing (shell reads/writes the store) ---
+        "prefs.split_sort" => {
+            let (sort, time_filter) = util::split_sort(&arg_str(args, "value")?);
+            Ok(json!({"sort": sort, "timeFilter": time_filter}))
+        }
+        "prefs.post_layout_columns" => Ok(json!({
+            "columns": util::post_layout_columns(&arg_str(args, "value")?)
+        })),
+        "prefs.post_count" => Ok(json!({
+            "count": util::post_count(&arg_str(args, "value")?)
+        })),
+        "prefs.theme_kind" => Ok(json!({
+            "kind": util::theme_kind(
+                &arg_str(args, "value")?,
+                args.get("isNight").and_then(|v| v.as_bool()).unwrap_or(false)
+            )
+        })),
+        "prefs.theme_is_dark" => Ok(json!({
+            "dark": util::theme_is_dark(
+                &arg_str(args, "value")?,
+                args.get("isNight").and_then(|v| v.as_bool()).unwrap_or(false)
+            )
+        })),
+        "prefs.parse_id_list" => Ok(json!({
+            "ids": util::parse_id_list(
+                &arg_str(args, "text")?,
+                args.get("filterEmpty").and_then(|v| v.as_bool()).unwrap_or(true)
+            )
+        })),
+        "prefs.serialize_id_list" => {
+            let ids: Vec<String> = arg_value(args, "ids")?
+                .as_array()
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|v| v.as_str().map(|s| s.to_string()))
+                        .collect()
+                })
+                .unwrap_or_default();
+            Ok(json!({"text": util::serialize_id_list(&ids)}))
+        }
+        "prefs.append_id_capped" => Ok(json!({
+            "text": util::append_id_capped(
+                &arg_str(args, "text")?,
+                &arg_str(args, "id")?,
+                arg_i64_default(args, "cap", 0).max(0) as usize
+            )
+        })),
+        "prefs.parse_custom_subs" => Ok(json!({
+            "entries": util::parse_custom_subs(&arg_str(args, "text")?)
+        })),
+        "prefs.serialize_custom_subs" => Ok(json!({
+            "text": util::serialize_custom_subs(
+                arg_value(args, "entries")?.as_array().cloned().unwrap_or_default().as_slice()
+            )
+        })),
 
 
         _ => Err(format!("unknown method: {method}")),

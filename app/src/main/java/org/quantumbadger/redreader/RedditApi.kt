@@ -66,18 +66,35 @@ object RedditApi {
         url: String,
         formBody: String? = null
     ): String {
-        var result = withAuth(context, method, url, formBody, null)
-        if (result.first == 401) {
-            result = withAuth(context, method, url, formBody, "retry")
+        // Retry policy (401 refresh / 429 back-off) is decided in Rust.
+        var forceRefresh = false
+        var attempt = 0
+        while (true) {
+            val (code, body) = withAuth(
+                context, method, url, formBody,
+                if (forceRefresh) "retry" else null
+            )
+            val action = RustCore.call(
+                "api.retry_decision",
+                JSONObject().put("code", code).put("attempt", attempt)
+            ).optString("action")
+            when (action) {
+                "refresh" -> {
+                    forceRefresh = true
+                    attempt++
+                }
+                "sleep" -> {
+                    Thread.sleep(1500)
+                    attempt++
+                }
+                else -> {
+                    if (code !in 200..299) {
+                        throw RedditApiException("HTTP $code for $url: ${body.take(300)}")
+                    }
+                    return body
+                }
+            }
         }
-        if (result.first == 429) {
-            Thread.sleep(1500)
-            result = withAuth(context, method, url, formBody, "retry")
-        }
-        if (result.first !in 200..299) {
-            throw RedditApiException("HTTP ${result.first} for $url: ${result.second.take(300)}")
-        }
-        return result.second
     }
 
     /** GET JSON text for an oauth.reddit.com path (disk-cached unless [fresh]). */
@@ -105,17 +122,24 @@ object RedditApi {
 
     /** POST a form body to an oauth.reddit.com path; returns parsed JSON. */
     fun postForm(context: Context, path: String, formBody: String): JSONObject {
-        val body = request(context, "POST", API_BASE + path, formBody)
-        val json = runCatching { JSONObject(body) }.getOrElse { return JSONObject() }
-        checkJsonErrors(json)
-        return json
+        val body = postFormText(context, path, formBody)
+        return runCatching { JSONObject(body) }.getOrElse { JSONObject() }
     }
 
-    /** POST form fields given as ordered pairs (values are URL-encoded in Rust-safe way here). */
+    /** POST a form body and return the raw response text (errors checked). */
+    private fun postFormText(context: Context, path: String, formBody: String): String {
+        val body = request(context, "POST", API_BASE + path, formBody)
+        runCatching { JSONObject(body) }.getOrNull()?.let { checkJsonErrors(it) }
+        return body
+    }
+
+    /** POST form fields given as ordered pairs; encoding happens in Rust. */
     fun postFields(context: Context, path: String, fields: List<Pair<String, String>>): JSONObject {
-        val encoded = fields.joinToString("&") { (k, v) ->
-            "${encode(k)}=${encode(v)}"
-        }
+        val arr = JSONArray()
+        for ((k, v) in fields) arr.put(JSONArray().put(k).put(v))
+        val encoded = RustCore.callString(
+            "api.form_body", JSONObject().put("fields", arr), "body"
+        )
         return postForm(context, path, encoded)
     }
 
@@ -124,13 +148,15 @@ object RedditApi {
 
     private fun checkJsonErrors(json: JSONObject) {
         // Reddit error shape: {"json": {"errors": [["CODE", "msg", "field"], ...], "data": {...}}}
-        val errors = json.optJSONObject("json")?.optJSONArray("errors") ?: return
-        if (errors.length() > 0) {
-            val first = errors.optJSONArray(0)
-            val msg = first?.optString(1)?.ifEmpty { first.optString(0) } ?: "Reddit API error"
-            throw RedditApiException(msg)
-        }
+        val err = RustCore.call(
+            "api.check_json_errors", JSONObject().put("json", json)
+        ).optString("error")
+        if (err.isNotEmpty()) throw RedditApiException(err)
     }
+
+    /** Executes a Rust-built mutation request ({path, body}). */
+    private fun postBuilt(context: Context, built: JSONObject): JSONObject =
+        postForm(context, built.optString("path"), built.optString("body"))
 
     // --- Rust-backed builders/parsers ---
 
@@ -184,16 +210,13 @@ object RedditApi {
         val raw = getJsonText(context, path, fresh)
         val out = RustCore.call("reddit.parse_listing", JSONObject().put("json", raw))
         val items: JSONArray = out.optJSONArray("items") ?: JSONArray()
-        val settings = JSONObject()
-            .put("blockedSubreddits", JSONArray())
-            .put("blockedDomains", JSONArray())
-            .put("keywords", JSONArray())
-            .put("hideNsfw", !Prefs.showNsfw(context))
-            .put("hideSpoiler", false)
-            .put("hideStickied", false)
-            .put("minScore", 0)
-            .put("postType", Prefs.postTypeFilter)
-            .put("hiddenIds", JSONArray(Prefs.hiddenPostIds().toList()))
+        val settings = RustCore.call(
+            "api.filter_settings",
+            JSONObject()
+                .put("hideNsfw", !Prefs.showNsfw(context))
+                .put("postType", Prefs.postTypeFilter)
+                .put("hiddenIds", JSONArray(Prefs.hiddenPostIds().toList()))
+        ).optJSONObject("settings") ?: JSONObject()
         val filtered = RustCore.call(
             "filter.posts",
             JSONObject().put("posts", items).put("settings", settings)
@@ -229,7 +252,10 @@ object RedditApi {
     }
 
     fun fetchSubredditAbout(context: Context, subreddit: String): RustSubreddit {
-        val raw = getJsonText(context, "/r/${encode(subreddit)}/about.json?raw_json=1")
+        val path = RustCore.callString(
+            "api.subreddit_about_path", JSONObject().put("subreddit", subreddit), "path"
+        )
+        val raw = getJsonText(context, path)
         val out = RustCore.call("reddit.parse_subreddit_about", JSONObject().put("json", raw))
         return RustSubreddit.fromJson(out)
     }
@@ -243,7 +269,10 @@ object RedditApi {
     )
 
     fun fetchSubredditRules(context: Context, subreddit: String): List<SubredditRule> {
-        val raw = getJsonText(context, "/r/${encode(subreddit)}/about/rules.json?raw_json=1")
+        val path = RustCore.callString(
+            "api.subreddit_rules_path", JSONObject().put("subreddit", subreddit), "path"
+        )
+        val raw = getJsonText(context, path)
         val out = RustCore.call("reddit.parse_subreddit_rules", JSONObject().put("json", raw))
         val arr = out.optJSONArray("rules") ?: JSONArray()
         return (0 until arr.length()).mapNotNull { i ->
@@ -260,7 +289,10 @@ object RedditApi {
     }
 
     fun fetchUserAbout(context: Context, username: String): JSONObject {
-        val raw = getJsonText(context, "/user/${encode(username)}/about.json?raw_json=1")
+        val path = RustCore.callString(
+            "api.user_about_path", JSONObject().put("username", username), "path"
+        )
+        val raw = getJsonText(context, path)
         return RustCore.call("reddit.parse_user_about", JSONObject().put("json", raw))
     }
 
@@ -293,65 +325,86 @@ object RedditApi {
         childrenIds: List<String>,
         sort: String
     ): List<Any> {
-        val json = postFields(
-            context, "/api/morechildren.json",
-            listOf(
-                "api_type" to "json",
-                "children" to childrenIds.joinToString(","),
-                "link_id" to linkFullname,
-                "sort" to sort.ifEmpty { "confidence" },
-                "raw_json" to "1"
-            )
+        val built = RustCore.call(
+            "api.morechildren",
+            JSONObject()
+                .put("linkFullname", linkFullname)
+                .put("children", JSONArray(childrenIds))
+                .put("sort", sort)
         )
-        val things = json.optJSONObject("json")?.optJSONObject("data")
-            ?.optJSONArray("things") ?: JSONArray()
-        val synthetic = JSONObject()
-            .put("kind", "Listing")
-            .put("data", JSONObject().put("after", JSONObject.NULL).put("children", things))
-        val parsed = parseListing(synthetic.toString())
-        return parsed.commentRows
+        val body = postFormText(
+            context, built.optString("path"), built.optString("body")
+        )
+        val out = RustCore.call(
+            "reddit.parse_morechildren", JSONObject().put("json", body)
+        )
+        return parseListingJson(out).commentRows
     }
 
-    // mutations ---------------------------------------------------------------
+    // mutations (request building in Rust; HTTP here) --------------------------
 
     fun vote(context: Context, fullname: String, dir: Int) {
-        postFields(context, "/api/vote.json", listOf("id" to fullname, "dir" to dir.toString()))
+        postBuilt(
+            context,
+            RustCore.call(
+                "api.vote",
+                JSONObject().put("fullname", fullname).put("dir", dir)
+            )
+        )
     }
 
     fun save(context: Context, fullname: String, undo: Boolean) {
-        postFields(
-            context, if (undo) "/api/unsave.json" else "/api/save.json",
-            listOf("id" to fullname)
+        postBuilt(
+            context,
+            RustCore.call(
+                "api.save",
+                JSONObject().put("fullname", fullname).put("undo", undo)
+            )
         )
     }
 
     fun hide(context: Context, fullname: String) {
-        postFields(context, "/api/hide.json", listOf("id" to fullname))
+        postBuilt(
+            context,
+            RustCore.call("api.hide", JSONObject().put("fullname", fullname))
+        )
     }
 
     fun subscribe(context: Context, subredditFullname: String, subscribe: Boolean) {
-        postFields(
-            context, "/api/subscribe.json",
-            listOf("action" to if (subscribe) "sub" else "unsub", "sr" to subredditFullname)
+        postBuilt(
+            context,
+            RustCore.call(
+                "api.subscribe",
+                JSONObject().put("sr", subredditFullname).put("subscribe", subscribe)
+            )
         )
     }
 
     fun addComment(context: Context, thingFullname: String, text: String) {
-        postFields(
-            context, "/api/comment.json",
-            listOf("api_type" to "json", "thing_id" to thingFullname, "text" to text, "raw_json" to "1")
+        postBuilt(
+            context,
+            RustCore.call(
+                "api.comment",
+                JSONObject().put("thingId", thingFullname).put("text", text)
+            )
         )
     }
 
     fun editThing(context: Context, thingFullname: String, text: String) {
-        postFields(
-            context, "/api/edit.json",
-            listOf("api_type" to "json", "thing_id" to thingFullname, "text" to text, "raw_json" to "1")
+        postBuilt(
+            context,
+            RustCore.call(
+                "api.edit",
+                JSONObject().put("thingId", thingFullname).put("text", text)
+            )
         )
     }
 
     fun deleteThing(context: Context, thingFullname: String) {
-        postFields(context, "/api/del.json", listOf("id" to thingFullname))
+        postBuilt(
+            context,
+            RustCore.call("api.delete", JSONObject().put("fullname", thingFullname))
+        )
     }
 
     fun submitPost(
@@ -364,38 +417,42 @@ object RedditApi {
         nsfw: Boolean,
         spoiler: Boolean
     ): String {
-        val fields = mutableListOf(
-            "api_type" to "json",
-            "sr" to subreddit,
-            "kind" to kind,
-            "title" to title,
-            "resubmit" to "false",
-            "raw_json" to "1"
+        val built = RustCore.call(
+            "api.submit",
+            JSONObject()
+                .put("subreddit", subreddit)
+                .put("kind", kind)
+                .put("title", title)
+                .put("text", text)
+                .put("url", url)
+                .put("nsfw", nsfw)
+                .put("spoiler", spoiler)
         )
-        if (kind == "self") fields.add("text" to text) else fields.add("url" to url)
-        if (nsfw) fields.add("nsfw" to "true")
-        if (spoiler) fields.add("spoiler" to "true")
-        val json = postFields(context, "/api/submit.json", fields)
-        val data = json.optJSONObject("json")?.optJSONObject("data")
-        return data?.optString("name") ?: ""
+        val json = postBuilt(context, built)
+        return RustCore.call(
+            "api.submit_result_name", JSONObject().put("json", json)
+        ).optString("name")
     }
 
     fun sendMessage(context: Context, to: String, subject: String, text: String) {
-        postFields(
-            context, "/api/compose.json",
-            listOf(
-                "api_type" to "json", "to" to to, "subject" to subject,
-                "text" to text, "raw_json" to "1"
+        postBuilt(
+            context,
+            RustCore.call(
+                "api.compose",
+                JSONObject().put("to", to).put("subject", subject).put("text", text)
             )
         )
     }
 
     fun markMessageRead(context: Context, fullname: String) {
-        postFields(context, "/api/read_message.json", listOf("id" to fullname))
+        postBuilt(
+            context,
+            RustCore.call("api.mark_read", JSONObject().put("fullname", fullname))
+        )
     }
 
     fun markAllMessagesRead(context: Context) {
-        postFields(context, "/api/read_all_messages.json", emptyList())
+        postBuilt(context, RustCore.call("api.mark_all_read"))
     }
 
     private const val LISTING_CACHE_MS = 60L * 60L * 1000L

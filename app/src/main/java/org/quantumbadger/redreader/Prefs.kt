@@ -120,14 +120,17 @@ object Prefs {
         val value = prefs.getString(
             context.getString(R.string.pref_appearance_theme_key), "red"
         ) ?: "red"
-        return when (value) {
-            "night" -> R.style.RR_Dark
-            "night_lowcontrast" -> R.style.RR_Dark_LowContrast
-            "green" -> R.style.RR_Light_Green
-            "blue" -> R.style.RR_Light_Blue
-            "ltblue" -> R.style.RR_Light_LtBlue
-            "orange" -> R.style.RR_Light_Orange
-            "auto" -> if (isNight(context)) R.style.RR_Dark else R.style.RR_Light_Red
+        val kind = RustCore.call(
+            "prefs.theme_kind",
+            JSONObject().put("value", value).put("isNight", isNight(context))
+        ).optString("kind")
+        return when (kind) {
+            "dark" -> R.style.RR_Dark
+            "dark_lowcontrast" -> R.style.RR_Dark_LowContrast
+            "light_green" -> R.style.RR_Light_Green
+            "light_blue" -> R.style.RR_Light_Blue
+            "light_ltblue" -> R.style.RR_Light_LtBlue
+            "light_orange" -> R.style.RR_Light_Orange
             else -> R.style.RR_Light_Red // "red" and fallback
         }
     }
@@ -136,11 +139,10 @@ object Prefs {
         val value = prefs.getString(
             context.getString(R.string.pref_appearance_theme_key), "red"
         ) ?: "red"
-        return when (value) {
-            "night", "night_lowcontrast" -> true
-            "auto" -> isNight(context)
-            else -> false
-        }
+        return RustCore.call(
+            "prefs.theme_is_dark",
+            JSONObject().put("value", value).put("isNight", isNight(context))
+        ).optBoolean("dark")
     }
 
     private fun isNight(context: Context): Boolean {
@@ -165,12 +167,9 @@ object Prefs {
         val value = prefs.getString(
             context.getString(R.string.pref_appearance_post_layout_key), "list"
         ) ?: "list"
-        return when (value) {
-            "grid_2" -> 2
-            "grid_3" -> 3
-            "grid_4" -> 4
-            else -> 1
-        }
+        return RustCore.call(
+            "prefs.post_layout_columns", JSONObject().put("value", value)
+        ).optInt("columns", 1)
     }
 
     /** Post-type filter: all|text|image|video|gif|link (Rust-side classification). */
@@ -183,11 +182,9 @@ object Prefs {
     /** Posts per page request: 25 / 50 / 100 (ALL -> 100, the API maximum). */
     fun postCount(): Int {
         val value = prefs.getString("pref_behaviour_postcount", "ALL") ?: "ALL"
-        return when (value) {
-            "R25" -> 25
-            "R50" -> 50
-            else -> 100
-        }
+        return RustCore.call(
+            "prefs.post_count", JSONObject().put("value", value)
+        ).optInt("count", 100)
     }
 
     /** Default post sort from settings, split into (sort, timeFilter). */
@@ -198,24 +195,15 @@ object Prefs {
         return splitSort(value)
     }
 
-    fun defaultCommentSort(context: Context): String {
-        val suggested = prefs.getBoolean(
-            context.getString(R.string.pref_behaviour_suggested_commentsort_key), false
-        )
-        if (!suggested) {
-            return prefs.getString(
-                context.getString(R.string.pref_behaviour_commentsort_key), "best"
-            ) ?: "best"
-        }
-        return prefs.getString(
+    fun defaultCommentSort(context: Context): String =
+        prefs.getString(
             context.getString(R.string.pref_behaviour_commentsort_key), "best"
         ) ?: "best"
-    }
 
     /** `controversial_week` -> ("controversial", "week"); `top_day` likewise. */
     fun splitSort(value: String): Pair<String, String> {
-        val parts = value.split("_", limit = 2)
-        return if (parts.size == 2) parts[0] to parts[1] else value to ""
+        val r = RustCore.call("prefs.split_sort", JSONObject().put("value", value))
+        return r.optString("sort") to r.optString("timeFilter")
     }
 
     var messageNotifications: Boolean
@@ -226,12 +214,28 @@ object Prefs {
 
     fun favouriteSubreddits(): MutableList<String> {
         val raw = prefs.getString(KEY_FAVOURITE_SUBS, "") ?: ""
-        return if (raw.isEmpty()) mutableListOf() else raw.split("\n").toMutableList()
+        if (raw.isEmpty()) return mutableListOf()
+        return parseIdList(raw, filterEmpty = false)
     }
 
     fun setFavouriteSubreddits(list: List<String>) {
-        prefs.edit().putString(KEY_FAVOURITE_SUBS, list.joinToString("\n")).apply()
+        prefs.edit().putString(KEY_FAVOURITE_SUBS, serializeIdList(list)).apply()
     }
+
+    private fun parseIdList(text: String, filterEmpty: Boolean): MutableList<String> {
+        val arr = RustCore.call(
+            "prefs.parse_id_list",
+            JSONObject().put("text", text).put("filterEmpty", filterEmpty)
+        ).optJSONArray("ids") ?: return mutableListOf()
+        return MutableList(arr.length()) { arr.optString(it) }
+    }
+
+    private fun serializeIdList(list: List<String>): String =
+        RustCore.callString(
+            "prefs.serialize_id_list",
+            JSONObject().put("ids", JSONArray(list)),
+            "text"
+        )
 
     /** One named user-defined subreddit combination (e.g. "pics+funny"). */
     data class CustomSubreddit(val name: String, val subreddits: String)
@@ -239,17 +243,12 @@ object Prefs {
     fun customSubreddits(): MutableList<CustomSubreddit> {
         val raw = prefs.getString(KEY_CUSTOM_SUBS, "") ?: ""
         if (raw.isEmpty()) return mutableListOf()
-        return try {
-            val arr = JSONArray(raw)
-            MutableList(arr.length()) { i ->
-                val obj = arr.getJSONObject(i)
-                CustomSubreddit(
-                    obj.optString("name", ""),
-                    obj.optString("subreddits", "")
-                )
-            }.filter { it.name.isNotEmpty() && it.subreddits.isNotEmpty() }.toMutableList()
-        } catch (e: Exception) {
-            mutableListOf()
+        val arr = RustCore.call(
+            "prefs.parse_custom_subs", JSONObject().put("text", raw)
+        ).optJSONArray("entries") ?: return mutableListOf()
+        return MutableList(arr.length()) { i ->
+            val obj = arr.optJSONObject(i)
+            CustomSubreddit(obj?.optString("name") ?: "", obj?.optString("subreddits") ?: "")
         }
     }
 
@@ -262,24 +261,39 @@ object Prefs {
                     .put("subreddits", entry.subreddits)
             )
         }
-        prefs.edit().putString(KEY_CUSTOM_SUBS, arr.toString()).apply()
+        val text = RustCore.callString(
+            "prefs.serialize_custom_subs",
+            JSONObject().put("entries", arr),
+            "text"
+        )
+        prefs.edit().putString(KEY_CUSTOM_SUBS, text).apply()
     }
 
     fun hiddenPostIds(): Set<String> =
-        (prefs.getString(KEY_HIDDEN_POSTS, "") ?: "").split("\n").filter { it.isNotEmpty() }.toSet()
+        parseIdList(prefs.getString(KEY_HIDDEN_POSTS, "") ?: "", filterEmpty = true).toSet()
 
     fun hidePost(id: String) {
-        val next = (hiddenPostIds() + id).toList().takeLast(2000)
-        prefs.edit().putString(KEY_HIDDEN_POSTS, next.joinToString("\n")).apply()
+        val raw = prefs.getString(KEY_HIDDEN_POSTS, "") ?: ""
+        val next = RustCore.callString(
+            "prefs.append_id_capped",
+            JSONObject().put("text", raw).put("id", id).put("cap", 2000),
+            "text"
+        )
+        prefs.edit().putString(KEY_HIDDEN_POSTS, next).apply()
     }
 
     fun readPostIds(): Set<String> =
-        (prefs.getString(KEY_READ_POSTS, "") ?: "").split("\n").filter { it.isNotEmpty() }.toSet()
+        parseIdList(prefs.getString(KEY_READ_POSTS, "") ?: "", filterEmpty = true).toSet()
 
     fun markPostRead(id: String) {
         if (!markPostsAsReadCached) return
-        val next = (readPostIds() + id).toList().takeLast(5000)
-        prefs.edit().putString(KEY_READ_POSTS, next.joinToString("\n")).apply()
+        val raw = prefs.getString(KEY_READ_POSTS, "") ?: ""
+        val next = RustCore.callString(
+            "prefs.append_id_capped",
+            JSONObject().put("text", raw).put("id", id).put("cap", 5000),
+            "text"
+        )
+        prefs.edit().putString(KEY_READ_POSTS, next).apply()
     }
 
     // Set by markPostRead callers via Prefs.markPostsAsRead(context) once at
