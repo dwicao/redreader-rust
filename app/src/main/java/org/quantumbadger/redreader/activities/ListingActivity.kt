@@ -109,21 +109,7 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
 
         list.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
-                if (dy <= 0 || loading) return
-                // Read the current manager (may have been swapped by the
-                // post-layout preference in onResume).
-                val currentManager = recyclerView.layoutManager ?: return
-                val total = currentManager.itemCount
-                val lastVisible = when (currentManager) {
-                    is StaggeredGridLayoutManager ->
-                        currentManager.findLastVisibleItemPositions(null).maxOrNull() ?: -1
-                    is LinearLayoutManager ->
-                        currentManager.findLastVisibleItemPosition()
-                    else -> return
-                }
-                if (total > 0 && lastVisible >= total - 4 && afterCursor != null) {
-                    loadNextPage()
-                }
+                maybeLoadNextPage(recyclerView)
             }
         })
 
@@ -174,18 +160,55 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
         postAdapter.notifyDataSetChanged()
         commentAdapter?.allRows = commentRows
         commentAdapter?.notifyDataSetChanged()
-        loadPage(fresh)
+        loadPage(fresh, showRefresh = true)
     }
 
     protected fun loadNextPage() {
         if (afterCursor == null || loading) return
-        loadPage(fresh = false)
+        loadPage(fresh = false, showRefresh = false)
     }
 
-    private fun loadPage(fresh: Boolean) {
+    /**
+     * Prefetch the next page once the items remaining after the last
+     * visible one drop below the threshold (see
+     * [UiHelpers.shouldLoadNextPage]) — well before the physical bottom,
+     * so a fast fling never outruns the request. Also re-checked after
+     * every append (chain-fill for short/filtered pages).
+     */
+    private fun maybeLoadNextPage(recyclerView: RecyclerView) {
+        if (loading || afterCursor == null) return
+        // Read the current manager (may have been swapped by the
+        // post-layout preference in onResume).
+        val manager = recyclerView.layoutManager ?: return
+        val total = manager.itemCount
+        if (total <= 0) return
+        val lastVisible: Int
+        val visibleCount: Int
+        when (manager) {
+            is StaggeredGridLayoutManager -> {
+                val last = manager.findLastVisibleItemPositions(null).maxOrNull() ?: -1
+                val first = manager.findFirstVisibleItemPositions(null)
+                    .filter { it >= 0 }.minOrNull() ?: last
+                lastVisible = last
+                visibleCount = if (last >= first) last - first + 1 else 0
+            }
+            is LinearLayoutManager -> {
+                val last = manager.findLastVisibleItemPosition()
+                val first = manager.findFirstVisibleItemPosition()
+                lastVisible = last
+                visibleCount = if (first >= 0 && last >= first) last - first + 1 else 0
+            }
+            else -> return
+        }
+        if (UiHelpers.shouldLoadNextPage(total, lastVisible, visibleCount)) {
+            loadNextPage()
+        }
+    }
+
+    private fun loadPage(fresh: Boolean, showRefresh: Boolean) {
         if (loading) return
         loading = true
-        swipe.isRefreshing = true
+        swipe.isRefreshing = showRefresh
         if (posts.isEmpty() && commentRows.isEmpty()) progress.visibility = View.VISIBLE
         val after = afterCursor ?: ""
         val count = if (useCommentsAdapter()) commentRows.size else posts.size
@@ -207,22 +230,39 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
                 if (useCommentsAdapter()) {
                     @Suppress("UNCHECKED_CAST")
                     val rows = result.second as List<Any>
-                    commentRows.addAll(rows)
                     val adapter = commentAdapter
+                    val oldVisible = adapter?.itemCount ?: 0
+                    commentRows.addAll(rows)
                     adapter?.allRows = commentRows
                     adapter?.rebuild()
-                    adapter?.notifyDataSetChanged()
+                    val newVisible = adapter?.itemCount ?: 0
+                    // Range-insert only: visible rows are never rebound, so
+                    // appending causes no flicker or position churn.
+                    when {
+                        newVisible > oldVisible ->
+                            adapter?.notifyItemRangeInserted(oldVisible, newVisible - oldVisible)
+                        newVisible != oldVisible ->
+                            adapter?.notifyDataSetChanged()
+                    }
                     emptyText.visibility = if (commentRows.isEmpty()) View.VISIBLE else View.GONE
                     emptyText.text = "No comments found"
                 } else {
                     @Suppress("UNCHECKED_CAST")
                     val pagePosts = result.second as List<RustPost>
+                    val oldSize = posts.size
                     posts.addAll(pagePosts)
                     postAdapter.posts = posts
-                    postAdapter.notifyDataSetChanged()
+                    // Range-insert only (no full rebind): existing cards keep
+                    // their holders, images and staggered-grid positions.
+                    if (pagePosts.isNotEmpty()) {
+                        postAdapter.notifyItemRangeInserted(oldSize, pagePosts.size)
+                    }
                     emptyText.visibility = if (posts.isEmpty()) View.VISIBLE else View.GONE
                     emptyText.text = "No posts found"
                 }
+                // Chain-fill: if the viewport is still within the prefetch
+                // threshold (short/filtered page), fetch the next page now.
+                list.post { maybeLoadNextPage(list) }
             },
             onError = { e ->
                 emptyText.visibility = if (posts.isEmpty() && commentRows.isEmpty()) View.VISIBLE else View.GONE

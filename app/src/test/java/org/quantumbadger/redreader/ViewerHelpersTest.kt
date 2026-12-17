@@ -46,6 +46,58 @@ class ViewerHelpersTest {
     }
 
     @Test
+    fun audioUrlDerivesDashSibling() {
+        assertEquals(
+            "https://v.redd.it/abc/DASH_audio.mp4",
+            UiHelpers.audioUrlForVideoUrl("https://v.redd.it/abc/DASH_720.mp4?source=fallback")
+        )
+        assertEquals(
+            "https://v.redd.it/abc/DASH_audio.mp4",
+            UiHelpers.audioUrlForVideoUrl("https://v.redd.it/abc/DASH_1080.mp4")
+        )
+        assertEquals(
+            "https://v.redd.it/abc/DASH_audio.mp4",
+            UiHelpers.audioUrlForVideoUrl("https://v.redd.it/abc/DASH_audio.mp4")
+        )
+        // No separate track for non-Reddit-DASH sources.
+        assertEquals("", UiHelpers.audioUrlForVideoUrl("https://i.redd.it/x.mp4?y=1"))
+        assertEquals("", UiHelpers.audioUrlForVideoUrl("https://example.com/DASH_720.mp4"))
+        assertEquals("", UiHelpers.audioUrlForVideoUrl("https://v.redd.it/abc/poster.jpg"))
+        assertEquals("", UiHelpers.audioUrlForVideoUrl(""))
+    }
+
+    @Test
+    fun shouldLoadNextPagePrefetchesBeforeEnd() {
+        // 100 items, 8 visible: threshold is PREFETCH_MIN_ITEMS (12).
+        assertEquals(false, UiHelpers.shouldLoadNextPage(100, 80, 8))
+        assertEquals(true, UiHelpers.shouldLoadNextPage(100, 88, 8))
+        assertEquals(true, UiHelpers.shouldLoadNextPage(100, 99, 8))
+        // One full screenful visible (30): threshold scales up.
+        assertEquals(false, UiHelpers.shouldLoadNextPage(100, 69, 30))
+        assertEquals(true, UiHelpers.shouldLoadNextPage(100, 70, 30))
+        // Short lists are already within threshold.
+        assertEquals(true, UiHelpers.shouldLoadNextPage(5, 4, 5))
+        assertEquals(true, UiHelpers.shouldLoadNextPage(5, 0, 5))
+        // Degenerate inputs never trigger.
+        assertEquals(false, UiHelpers.shouldLoadNextPage(0, -1, 0))
+        assertEquals(false, UiHelpers.shouldLoadNextPage(10, -1, 3))
+    }
+
+    @Test
+    fun mediaAudioUrlParsesFromJson() {
+        val json = JSONObject(
+            """
+            {"kind":"post","id":"v1","name":"t3_v1","title":"V","author":"u",
+             "subreddit":"videos","numComments":0,"score":1,"createdUtc":1700000000.0,
+             "mediaVideoUrl":"https://v.redd.it/v1/DASH_720.mp4",
+             "mediaAudioUrl":"https://v.redd.it/v1/DASH_audio.mp4"}
+            """.trimIndent()
+        )
+        val post = RustPost.fromJson(json)
+        assertEquals("https://v.redd.it/v1/DASH_audio.mp4", post.mediaAudioUrl)
+    }
+
+    @Test
     fun galleryUrlsExtractsItemUrlsInOrder() {
         val json = JSONObject(
             """

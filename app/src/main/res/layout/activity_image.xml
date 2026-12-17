@@ -23,21 +23,6 @@
         android:layout_height="wrap_content"
         android:layout_gravity="center" />
 
-    <!-- Own mute toggle for HTML5 video: the WebView-native unmute is
-         unreliable, this button toggles via JS on a real user tap. -->
-    <Button
-        android:id="@+id/mute_button"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="bottom|end"
-        android:layout_marginEnd="16dp"
-        android:layout_marginBottom="64dp"
-        android:background="@drawable/bg_viewer_chip"
-        android:minWidth="88dp"
-        android:text="Unmute"
-        android:textColor="#FFFFFF"
-        android:visibility="gone" />
-
     <!-- Gallery position, e.g. [1/4]; bottom-right corner. -->
     <TextView
         android:id="@+id/counter"

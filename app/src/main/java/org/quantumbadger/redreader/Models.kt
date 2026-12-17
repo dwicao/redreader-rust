@@ -65,7 +65,9 @@ data class RustPost(
     val distinguished: String,
     val suggestedSort: String,
     val removedByCategory: String,
-    var isRead: Boolean = false
+    var isRead: Boolean = false,
+    /** Sibling `DASH_audio.mp4` for Reddit videos ("" = no separate track). */
+    val mediaAudioUrl: String = ""
 ) {
     val isGallery: Boolean get() = galleryItems.isNotEmpty()
     val displayImageUrl: String
@@ -138,6 +140,7 @@ data class RustPost(
                 previewResolutions = resolutions,
                 previewResolutionDetails = resolutionDetails,
                 mediaVideoUrl = o.optString("mediaVideoUrl"),
+                mediaAudioUrl = o.optString("mediaAudioUrl"),
                 galleryItems = gallery,
                 distinguished = o.optString("distinguished"),
                 suggestedSort = o.optString("suggestedSort"),

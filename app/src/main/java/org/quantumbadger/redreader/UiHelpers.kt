@@ -96,6 +96,40 @@ object UiHelpers {
     fun galleryUrls(post: RustPost): List<String> =
         post.galleryItems.map { it.url }.filter { it.isNotEmpty() }
 
+    /**
+     * Sibling audio URL for a Reddit DASH video file: `DASH_<height>.mp4`
+     * renditions are video-only, the sound is in `DASH_audio.mp4` beside
+     * them. Mirrors the Rust core derivation (the viewer works from page
+     * URLs, including gallery pages). "" when there is no separate track.
+     */
+    fun audioUrlForVideoUrl(url: String): String {
+        if (url.isEmpty()) return ""
+        val clean = stripQuery(url)
+        if (!clean.contains("://v.redd.it/")) return ""
+        val slash = clean.lastIndexOf('/')
+        if (slash < 0) return ""
+        val file = clean.substring(slash + 1).lowercase()
+        if (file.contains("audio")) return clean
+        return if (file.startsWith("dash_") && file.endsWith(".mp4")) {
+            clean.substring(0, slash + 1) + "DASH_audio.mp4"
+        } else {
+            ""
+        }
+    }
+
+    /**
+     * Prefetch trigger for infinite scroll: load the next page when the
+     * items remaining after the last visible one drop to a threshold of
+     * at least [PREFETCH_MIN_ITEMS] / one screenful, whichever is larger.
+     */
+    fun shouldLoadNextPage(total: Int, lastVisible: Int, visibleCount: Int): Boolean {
+        if (total <= 0 || lastVisible < 0) return false
+        val threshold = maxOf(PREFETCH_MIN_ITEMS, visibleCount)
+        return lastVisible >= total - threshold
+    }
+
+    const val PREFETCH_MIN_ITEMS = 12
+
     fun copyToClipboard(context: Context, label: String, text: String) {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.setPrimaryClip(ClipData.newPlainText(label, text))

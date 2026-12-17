@@ -14,7 +14,6 @@ import android.view.View
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.widget.Button
 import android.widget.ImageView
 import android.widget.PopupMenu
 import android.widget.ProgressBar
@@ -37,7 +36,6 @@ class ImageViewActivity : BaseActivity() {
     private lateinit var webView: WebView
     private lateinit var progress: ProgressBar
     private lateinit var counterView: TextView
-    private lateinit var muteButton: Button
 
     private var imageUrl: String = ""
     private var title: String = ""
@@ -64,7 +62,6 @@ class ImageViewActivity : BaseActivity() {
         webView = findViewById(R.id.webview)
         progress = findViewById(R.id.progress)
         counterView = findViewById(R.id.counter)
-        muteButton = findViewById(R.id.mute_button)
 
         val passedUrls = intent.getStringArrayListExtra(EXTRA_URLS)
             ?.filter { it.isNotEmpty() }.orEmpty()
@@ -72,17 +69,6 @@ class ImageViewActivity : BaseActivity() {
         currentIndex = UiHelpers.clampGalleryIndex(
             intent.getIntExtra(EXTRA_INDEX, 0), galleryUrls.size
         )
-
-        // Our own mute toggle: flips the HTML5 video's muted flag via JS on
-        // a real user tap (the WebView-native unmute button is unreliable).
-        muteButton.setOnClickListener {
-            webView.evaluateJavascript(
-                "(function(){var v=document.getElementById('v');" +
-                    "if(v){v.muted=!v.muted;if(!v.muted){v.volume=1;" +
-                    "var p=v.play();if(p&&p.catch)p.catch(function(){});}}})()",
-                null
-            )
-        }
 
         window.decorView.systemUiVisibility =
             View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
@@ -174,29 +160,21 @@ class ImageViewActivity : BaseActivity() {
     private var videoErrorHandled = false
     private var mediaErrorHandled = false
 
-    /** JS bridge: media-element state and errors from the video page. */
+    /** JS bridge: media-element errors from the video page. */
     private inner class VideoBridge {
         @JavascriptInterface
         fun onVideoEvent(msg: String) {
-            val isError = msg.startsWith("MEDIA_ERR") || msg.startsWith("JS_ERROR")
+            val isError = msg.startsWith("MEDIA_ERR") || msg.startsWith("JS_ERROR") ||
+                msg.startsWith("AUDIO_ERR")
             if (isError) {
                 android.util.Log.e("ImageViewActivity", "Video JS: $msg")
             } else {
                 android.util.Log.d("ImageViewActivity", "Video JS: $msg")
             }
-            runOnUiThread {
-                when {
-                    msg.startsWith("STATE muted=1") -> {
-                        muteButton.text = "Unmute"
-                        muteButton.visibility = View.VISIBLE
-                    }
-                    msg.startsWith("STATE muted=0") -> {
-                        muteButton.text = "Mute"
-                        muteButton.visibility = View.VISIBLE
-                    }
-                    msg.startsWith("MEDIA_ERR") -> showMediaError(msg)
-                    else -> Unit
-                }
+            // AUDIO_ERR is log-only (silent-source videos are legitimate);
+            // only a video-element failure gets the verbose dialog.
+            if (msg.startsWith("MEDIA_ERR")) {
+                runOnUiThread { showMediaError(msg) }
             }
         }
     }
@@ -225,8 +203,11 @@ class ImageViewActivity : BaseActivity() {
     /**
      * In-app HTML5 video playback (mp4/webm, and Reddit GIFs which arrive
      * as mp4 variants). Tries unmuted autoplay first; if the WebView
-     * rejects it, falls back to muted autoplay and shows our own unmute
-     * button (tapping it is a user gesture, so sound is then allowed).
+     * rejects it, falls back to muted playback (the built-in player's
+     * unmute then enables sound). Reddit DASH renditions are video-only,
+     * so for `v.redd.it` files a hidden `<audio>` element plays the
+     * sibling `DASH_audio.mp4`, synced to the video and mirroring its
+     * muted/volume state — the built-in controls therefore own the sound.
      * Native page errors still fall back to the browser exactly once.
      */
     private fun showVideo() {
@@ -234,8 +215,6 @@ class ImageViewActivity : BaseActivity() {
         mediaErrorHandled = false
         imageView.visibility = View.GONE
         webView.visibility = View.VISIBLE
-        muteButton.text = "Unmute"
-        muteButton.visibility = View.VISIBLE
         webView.settings.javaScriptEnabled = true
         webView.settings.mediaPlaybackRequiresUserGesture = false
         webView.removeJavascriptInterface("AndroidBridge")
@@ -278,6 +257,16 @@ class ImageViewActivity : BaseActivity() {
             true
         }
         val mime = if (UiHelpers.isWebmUrl(imageUrl)) "video/webm" else "video/mp4"
+        val audioUrl = UiHelpers.audioUrlForVideoUrl(imageUrl)
+        val audioHtml = if (audioUrl.isNotEmpty()) {
+            """
+            <audio id="a" preload="auto">
+              <source src="$audioUrl" type="audio/mp4"/>
+            </audio>
+            """
+        } else {
+            ""
+        }
         val html = """
             <!DOCTYPE html><html><head>
             <meta name="viewport" content="width=device-width, initial-scale=1"/>
@@ -287,11 +276,30 @@ class ImageViewActivity : BaseActivity() {
             <video id="v" controls autoplay loop playsinline>
               <source src="$imageUrl" type="$mime"/>
             </video>
+            $audioHtml
             <script>
             var v=document.getElementById('v');
+            var a=document.getElementById('a');
             function bridge(msg){try{AndroidBridge.onVideoEvent(msg);}catch(e){}}
-            function sync(){bridge('STATE muted='+(v.muted?'1':'0')+' paused='+(v.paused?'1':'0'));}
-            ['play','pause','volumechange','canplay','playing'].forEach(function(ev){v.addEventListener(ev,sync);});
+            function syncAudio(){if(a){a.muted=v.muted;a.volume=v.volume;}}
+            function playAudio(){if(!a)return;syncAudio();var pa=a.play();if(pa&&pa.catch)pa.catch(function(){});}
+            v.addEventListener('play',playAudio);
+            v.addEventListener('pause',function(){if(a)a.pause();});
+            v.addEventListener('seeked',function(){if(a&&Math.abs(a.currentTime-v.currentTime)>0.25)a.currentTime=v.currentTime;});
+            v.addEventListener('ratechange',function(){if(a)a.playbackRate=v.playbackRate;});
+            v.addEventListener('timeupdate',function(){
+              if(!a)return;
+              if(a.ended){a.currentTime=v.currentTime;playAudio();}
+              else if(Math.abs(a.currentTime-v.currentTime)>0.4){a.currentTime=v.currentTime;}
+            });
+            v.addEventListener('volumechange',function(){syncAudio();if(a&&!v.muted&&!v.paused)playAudio();});
+            function audioErr(where){bridge('AUDIO_ERR where='+where+' code='+(a&&a.error?a.error.code:'?')+' message='+(a&&a.error?a.error.message:''));}
+            if(a){
+              a.addEventListener('error',function(){audioErr('audio');},true);
+              var as=a.querySelector('source');
+              if(as)as.addEventListener('error',function(){audioErr('source');});
+            }
+            syncAudio();
             function mediaErr(where){
               var err=v.error;
               var s=v.querySelector('source');
@@ -306,17 +314,19 @@ class ImageViewActivity : BaseActivity() {
               v.muted=true;
               var p0=v.play();
               if(p0&&p0.catch)p0.catch(function(){});
+              playAudio();
               bridge('AUTOPLAY_MUTED_FALLBACK sync '+(e&&e.message?e.message:''));
             }
+            if(p&&p.then)p.then(function(){playAudio();});
             if(p&&p.catch){
               p.catch(function(e){
                 v.muted=true;
                 var p2=v.play();
                 if(p2&&p2.catch)p2.catch(function(){});
+                playAudio();
                 bridge('AUTOPLAY_MUTED_FALLBACK '+((e&&e.name)?e.name+' ':'')+(e?e.message:''));
               });
             }
-            sync();
             </script>
             </body></html>
         """.trimIndent()
@@ -326,7 +336,6 @@ class ImageViewActivity : BaseActivity() {
     private fun showGif() {
         imageView.visibility = View.GONE
         webView.visibility = View.VISIBLE
-        muteButton.visibility = View.GONE
         webView.settings.javaScriptEnabled = false
         attachWebFling()
         webView.webViewClient = object : WebViewClient() {
@@ -350,7 +359,6 @@ class ImageViewActivity : BaseActivity() {
 
     private fun showBitmap() {
         stopWebView()
-        muteButton.visibility = View.GONE
         imageView.visibility = View.VISIBLE
         val loadUrl = imageUrl
         apiCall(

@@ -53,6 +53,37 @@ fn is_usable_thumbnail(t: &str) -> bool {
         && t != "spoiler"
 }
 
+/// Reddit serves video and audio as separate DASH files: the
+/// `DASH_<height>.mp4` renditions (what `fallback_url` points at) are
+/// video-only, and the sound lives in a sibling `DASH_audio.mp4`.
+/// Derive that sibling URL from a `v.redd.it` DASH video URL; "" when
+/// the URL is not a Reddit DASH rendition (GIF variants, external
+/// files, images), meaning "no separate audio track".
+pub fn derive_audio_url(video_url: &str) -> String {
+    if video_url.is_empty() {
+        return String::new();
+    }
+    let clean = video_url
+        .split(|c| c == '?' || c == '#')
+        .next()
+        .unwrap_or(video_url);
+    if !clean.contains("://v.redd.it/") {
+        return String::new();
+    }
+    let Some(slash) = clean.rfind('/') else {
+        return String::new();
+    };
+    let file = &clean[slash + 1..];
+    let lower = file.to_ascii_lowercase();
+    if lower.contains("audio") {
+        return clean.to_string();
+    }
+    if lower.starts_with("dash_") && lower.ends_with(".mp4") {
+        return format!("{}DASH_audio.mp4", &clean[..=slash]);
+    }
+    String::new()
+}
+
 /// Port of `RedditPost.findUrl()` plus the fields the prepared-post layer
 /// derives for display.
 pub fn normalize_post(d: &Value) -> Value {
@@ -175,6 +206,7 @@ pub fn normalize_post(d: &Value) -> Value {
         "previewSource": preview_source,
         "previewResolutions": preview_resolutions,
         "mediaVideoUrl": media_video,
+        "mediaAudioUrl": derive_audio_url(&media_video),
         "galleryItems": gallery_items,
         "distinguished": s(d, "distinguished"),
         "suggestedSort": s(d, "suggested_sort"),
@@ -524,6 +556,29 @@ mod tests {
         let n = normalize_post(&post);
         assert_eq!(n["findUrl"], "https://v.redd.it/x/DASH_720.mp4");
         assert_eq!(n["kind"], "post");
+        assert_eq!(n["mediaAudioUrl"], "https://v.redd.it/x/DASH_audio.mp4");
+    }
+
+    #[test]
+    fn derive_audio_url_handles_dash_siblings() {
+        assert_eq!(
+            derive_audio_url("https://v.redd.it/abc/DASH_720.mp4?source=fallback"),
+            "https://v.redd.it/abc/DASH_audio.mp4"
+        );
+        assert_eq!(
+            derive_audio_url("https://v.redd.it/abc/DASH_1080.mp4"),
+            "https://v.redd.it/abc/DASH_audio.mp4"
+        );
+        // Already an audio file: returned unchanged.
+        assert_eq!(
+            derive_audio_url("https://v.redd.it/abc/DASH_audio.mp4"),
+            "https://v.redd.it/abc/DASH_audio.mp4"
+        );
+        // Not Reddit DASH renditions: no separate audio track.
+        assert_eq!(derive_audio_url("https://i.redd.it/abc.mp4?x=1"), "");
+        assert_eq!(derive_audio_url("https://example.com/DASH_720.mp4"), "");
+        assert_eq!(derive_audio_url("https://v.redd.it/abc/poster.jpg"), "");
+        assert_eq!(derive_audio_url(""), "");
     }
 
     #[test]
