@@ -836,15 +836,9 @@ object UiHelpers {
                 val durationUs = (retriever.extractMetadata(
                     android.media.MediaMetadataRetriever.METADATA_KEY_DURATION
                 )?.toLongOrNull() ?: 0L) * 1000L
-                val seekClosest = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-                    android.media.MediaMetadataRetriever.OPTION_SEEK_TO_CLOSEST_SYNC
-                } else {
-                    android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC
-                }
                 val attempts = mutableListOf(
-                    0L to seekClosest,
-                    0L to android.media.MediaMetadataRetriever.OPTION_NEXT_SYNC,
-                    0L to android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC
+                    0L to android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+                    0L to android.media.MediaMetadataRetriever.OPTION_NEXT_SYNC
                 )
                 if (durationUs > 0) {
                     attempts += (durationUs / 4) to
