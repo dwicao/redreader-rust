@@ -111,3 +111,31 @@ class PrefsHelpersTest {
         assertEquals("sub10", RedditApi.combinationSubs(eleven).last())
     }
 }
+
+/** JVM tests for the hide-read-posts page filter. */
+class VisiblePostsTest {
+
+    private fun post(id: String, read: Boolean): RustPost {
+        val parsed = RustPost.fromJson(
+            org.json.JSONObject(
+                """{"kind":"post","id":"$id","name":"t3_$id","title":"T$id","author":"u",""" +
+                    """"subreddit":"pics","numComments":0,"score":1,"createdUtc":1700000000.0}"""
+            )
+        )
+        return parsed.also { it.isRead = read }
+    }
+
+    @Test
+    fun hideReadDropsReadPosts() {
+        val posts = listOf(post("a", read = true), post("b", read = false), post("c", read = true))
+        assertEquals(listOf("b"), UiHelpers.visiblePosts(posts, hideRead = true).map { it.id })
+        assertEquals(
+            listOf("a", "b", "c"),
+            UiHelpers.visiblePosts(posts, hideRead = false).map { it.id }
+        )
+        assertEquals(
+            emptyList<String>(),
+            UiHelpers.visiblePosts(emptyList(), hideRead = true).map { it.id }
+        )
+    }
+}

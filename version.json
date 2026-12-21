@@ -1,9 +1,9 @@
 {
-  "version": "1.64-rust37",
-  "versionCode": 205,
-  "tag": "v1.64-rust37",
-  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.64-rust37/RedReaderRust-v1.64-rust37.apk",
+  "version": "1.65-rust38",
+  "versionCode": 206,
+  "tag": "v1.65-rust38",
+  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.65-rust38/RedReaderRust-v1.65-rust38.apk",
   "sha256": "",
   "size": 0,
-  "releaseNotes": "Combined custom-subreddit feeds now fetch their subreddits in parallel (bounded), so a first load takes the slowest request instead of the sum of all of them. Inline comment GIFs served as format=mp4 previews now display (the image-bytes variant is fetched first, with a video first-frame fallback). New defaults: 2-column grid layout, indent lines and colourful indent bars, applied once over the former defaults. The media viewer's long-press menu is disabled so gesture-nav back is never stolen; its actions remain in the tap-to-show toolbar menu, which also gains Save media. Custom subreddit lists can now be edited in place (Feed -> Manage custom subreddits -> Edit) instead of being recreated."
+  "releaseNotes": "Comment GIF previews served as format=mp4 (preview.redd.it and external-preview.redd.it) now show inline: the signed URL is fetched exactly as-is (any query rewrite is rejected by the CDN with HTTP 403) and a frame is extracted from the MP4 with several seek strategies. The retired Gilded post sort is removed from the sort menus; a stale gilded value now falls back to the default sort instead of HTTP 400. The overflow menu gains a Hide read posts toggle backed by the existing preference, and read posts are now actually hidden from listings while it is on."
 }

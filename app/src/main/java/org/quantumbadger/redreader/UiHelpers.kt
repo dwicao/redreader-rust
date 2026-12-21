@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.ClipData
 import android.content.res.Resources
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
@@ -333,15 +334,6 @@ object UiHelpers {
     fun isGifUrl(url: String): Boolean =
         RustCore.call("media.is_gif_url", JSONObject().put("url", url)).optBoolean("result")
 
-    /**
-     * URL to fetch for inline (bitmap) display: Reddit GIF previews with
-     * `?format=mp4` serve video bytes that no bitmap decoder can show, so
-     * the format parameter is dropped and the CDN answers image bytes.
-     * Unchanged for every other URL.
-     */
-    fun gifImageUrl(url: String): String =
-        RustCore.callString("media.gif_image_url", JSONObject().put("url", url), "url")
-
     fun isWebmUrl(url: String): Boolean =
         RustCore.call("media.is_webm_url", JSONObject().put("url", url)).optBoolean("result")
 
@@ -473,6 +465,13 @@ object UiHelpers {
             JSONObject().put("createdUtc", createdUtc).put("nowUtc", now)
         ).optString("short")
     }
+
+    /** Posts of one fetched page to actually display: when [hideRead]
+     *  is on, posts already marked read are dropped (the listing
+     *  cursor has still advanced past them; chain-fill fetches more
+     *  when the viewport comes up short). */
+    fun visiblePosts(posts: List<RustPost>, hideRead: Boolean): List<RustPost> =
+        if (hideRead) posts.filter { !it.isRead } else posts
 
     fun scoreText(value: Long): String =
         RustCore.call("format.score", JSONObject().put("value", value)).optString("text")
@@ -705,16 +704,13 @@ object UiHelpers {
             wrapped.setBounds(0, 0, targetWidth, lineHeight)
             if (!source.isNullOrEmpty()) {
                 UiHelpers.inlineImageScope.launch {
-                    // .gif?format=mp4 previews serve video bytes: fetch
-                    // the image-bytes variant first, and only fall back
-                    // to the original URL (frame extraction in
-                    // decodeInline) when that cannot be served.
-                    val fetchUrl = UiHelpers.gifImageUrl(source)
                     try {
-                        var bytes = ImageLoader.downloadBytes(appContext, fetchUrl)
-                        if (bytes == null && fetchUrl != source) {
-                            bytes = ImageLoader.downloadBytes(appContext, source)
-                        }
+                        // Fetch the URL exactly as signed: Reddit preview
+                        // URLs 403 on any query change (the s= token binds
+                        // every parameter), so format=mp4 GIF previews are
+                        // fetched as MP4 and shown via a decoded first
+                        // frame (decodeInline) instead of a rewritten URL.
+                        val bytes = ImageLoader.downloadBytes(appContext, source)
                         if (bytes == null) {
                             CrashLog.log("InlineImage", "download failed url=$source")
                             return@launch
@@ -727,7 +723,6 @@ object UiHelpers {
                                     "url=$source bytes=${bytes.size}"
                             )
                             ImageLoader.evict(appContext, source)
-                            if (fetchUrl != source) ImageLoader.evict(appContext, fetchUrl)
                             return@launch
                         }
                         withContext(Dispatchers.Main) {
@@ -752,7 +747,6 @@ object UiHelpers {
                     } catch (e: Exception) {
                         CrashLog.log("InlineImage", "load failed url=$source", e)
                         ImageLoader.evict(appContext, source)
-                        if (fetchUrl != source) ImageLoader.evict(appContext, fetchUrl)
                     }
                 }
             }
@@ -824,25 +818,62 @@ object UiHelpers {
             return BitmapDrawable(resources, bitmap)
         }
 
-        /** First frame of in-memory video bytes as a drawable (inline
-         *  poster for mp4-format GIF previews), downscaled when huge. */
+        /** A frame of in-memory video bytes as a drawable (inline poster
+         *  for mp4-format GIF previews), downscaled when huge.
+         *
+         *  Seeking is tried several ways: transcoded preview MP4s can
+         *  have their first sync sample after t=0 (or an edit-list start
+         *  offset), where a single closest-sync grab at 0 returns null —
+         *  next-sync and mid-duration attempts cover those files. */
         private fun decodeVideoFrame(bytes: ByteArray, targetWidth: Int): Drawable? {
             val retriever = android.media.MediaMetadataRetriever()
             val tmp = File(appContext.cacheDir, "inline-frame-${System.nanoTime()}.mp4")
             return try {
                 tmp.writeBytes(bytes)
                 retriever.setDataSource(tmp.path)
-                val frame = retriever.getFrameAtTime(
-                    0, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC
-                ) ?: retriever.getFrameAtTime(0)
-                frame ?: return null
-                val maxW = (targetWidth.coerceAtLeast(1) * 2)
-                val scaled = if (frame.width > maxW) {
-                    val h = (frame.height.toFloat() * maxW / frame.width)
-                        .toInt().coerceAtLeast(1)
-                    android.graphics.Bitmap.createScaledBitmap(frame, maxW, h, true)
+                // METADATA_KEY_DURATION is in milliseconds; frame
+                // grabbing below takes microseconds.
+                val durationUs = (retriever.extractMetadata(
+                    android.media.MediaMetadataRetriever.METADATA_KEY_DURATION
+                )?.toLongOrNull() ?: 0L) * 1000L
+                val seekClosest = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                    android.media.MediaMetadataRetriever.OPTION_SEEK_TO_CLOSEST_SYNC
                 } else {
-                    frame
+                    android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC
+                }
+                val attempts = mutableListOf(
+                    0L to seekClosest,
+                    0L to android.media.MediaMetadataRetriever.OPTION_NEXT_SYNC,
+                    0L to android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC
+                )
+                if (durationUs > 0) {
+                    attempts += (durationUs / 4) to
+                        android.media.MediaMetadataRetriever.OPTION_NEXT_SYNC
+                    attempts += (durationUs / 2) to
+                        android.media.MediaMetadataRetriever.OPTION_NEXT_SYNC
+                    attempts += (durationUs / 2) to
+                        android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC
+                }
+                var frame: Bitmap? = null
+                for ((timeUs, option) in attempts) {
+                    frame = retriever.getFrameAtTime(timeUs, option)
+                    if (frame != null) break
+                }
+                val bmp = frame ?: run {
+                    CrashLog.log(
+                        "InlineImage",
+                        "video frame extract yielded null durationUs=$durationUs " +
+                            "bytes=${bytes.size}"
+                    )
+                    return null
+                }
+                val maxW = (targetWidth.coerceAtLeast(1) * 2)
+                val scaled = if (bmp.width > maxW) {
+                    val h = (bmp.height.toFloat() * maxW / bmp.width)
+                        .toInt().coerceAtLeast(1)
+                    Bitmap.createScaledBitmap(bmp, maxW, h, true)
+                } else {
+                    bmp
                 }
                 BitmapDrawable(appContext.resources, scaled)
             } catch (e: Exception) {

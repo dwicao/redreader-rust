@@ -311,7 +311,7 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
                 } else {
                     val (pagePosts, nextAfter) = RedditApi.fetchPostListing(this, args, fresh)
                     applyReadFlags(pagePosts)
-                    nextAfter to pagePosts
+                    nextAfter to UiHelpers.visiblePosts(pagePosts, Prefs.hideReadPosts(this))
                 }
             },
             ui = { result ->
@@ -393,10 +393,11 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
     }
 
     private fun applyReadFlags(pagePosts: List<RustPost>) {
-        if (!Prefs.hideReadPosts(this)) {
-            val readIds = Prefs.readPostIds()
-            pagePosts.forEach { it.isRead = it.id in readIds }
-        }
+        // Always flag read state: the hide-read-posts preference needs
+        // it to filter (see UiHelpers.visiblePosts), and the title
+        // colouring uses it when read posts stay visible.
+        val readIds = Prefs.readPostIds()
+        pagePosts.forEach { it.isRead = it.id in readIds }
     }
 
     // --- options menu --------------------------------------------------------
@@ -410,6 +411,12 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
             // Rust-side by classify_post; check state refreshed per open.
             val typeMenu = menu.addSubMenu(0, MENU_TYPE, 2, "Filter type")
             buildFilterMenuItems(typeMenu)
+            // Hide/Unhide read posts quick toggle (same preference as
+            // Settings); check state refreshed per open.
+            menu.add(0, MENU_HIDE_READ, 3, "Hide read posts").apply {
+                isCheckable = true
+                isChecked = Prefs.hideReadPosts(this@ListingActivity)
+            }
         }
         onListingMenu(menu)
         return true
@@ -418,7 +425,7 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
     /** Sort choices with the current one checked; shared by overflow + home selector. */
     protected fun buildSortMenuItems(menu: Menu) {
         menu.setGroupCheckable(8, true, true)
-        listOf("best", "hot", "new", "rising", "controversial", "top", "gilded")
+        listOf("best", "hot", "new", "rising", "controversial", "top")
             .forEachIndexed { index, value ->
                 menu.add(8, MENU_SORT_BASE + index, 0, value.replaceFirstChar { it.uppercase() })
                     .isChecked = sort == value
@@ -451,6 +458,12 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
                 loadInitial(fresh = true)
                 true
             }
+            MENU_HIDE_READ -> {
+                Prefs.setHideReadPosts(this, !Prefs.hideReadPosts(this))
+                invalidateOptionsMenu()
+                loadInitial(fresh = false)
+                true
+            }
             in MENU_TYPE_BASE until MENU_TYPE_BASE + 16 -> {
                 val values = listOf("all", "text", "image", "multi", "video", "gif", "link")
                 Prefs.postTypeFilter = values.getOrNull(item.itemId - MENU_TYPE_BASE) ?: "all"
@@ -459,7 +472,7 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
                 true
             }
             in MENU_SORT_BASE until MENU_SORT_BASE + 16 -> {
-                val values = listOf("best", "hot", "new", "rising", "controversial", "top", "gilded")
+                val values = listOf("best", "hot", "new", "rising", "controversial", "top")
                 val chosen = values.getOrNull(item.itemId - MENU_SORT_BASE) ?: "hot"
                 if (chosen == "top" || chosen == "controversial") {
                     showTimeFilterDialog(chosen)
@@ -584,7 +597,7 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
             getString(R.string.pref_behaviour_suggested_commentsort_key), false
         )
         val commentSorts = listOf(
-            "confidence", "top", "new", "controversial", "old", "random", "qa", "live", "gilded"
+            "confidence", "top", "new", "controversial", "old", "random", "qa", "live"
         )
         return if (suggestedEnabled && post.suggestedSort in commentSorts) {
             post.suggestedSort
@@ -1116,5 +1129,6 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
         const val MENU_SORT_BASE = 1100
         const val MENU_TYPE = 1003
         const val MENU_TYPE_BASE = 1200
+        const val MENU_HIDE_READ = 1004
     }
 }

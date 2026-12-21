@@ -371,6 +371,12 @@ object Prefs {
     fun hideReadPosts(context: Context): Boolean =
         prefs.getBoolean(context.getString(R.string.pref_behaviour_hide_read_posts_key), false)
 
+    fun setHideReadPosts(context: Context, hide: Boolean) {
+        prefs.edit().putBoolean(
+            context.getString(R.string.pref_behaviour_hide_read_posts_key), hide
+        ).apply()
+    }
+
     fun markPostsAsRead(context: Context): Boolean =
         prefs.getBoolean(context.getString(R.string.pref_behaviour_mark_posts_as_read_key), true)
 

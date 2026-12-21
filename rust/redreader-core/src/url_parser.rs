@@ -146,12 +146,11 @@ fn suffix_query(query: &str) -> String {
     }
 }
 
-const POST_SORTS: [&str; 7] = [
-    "hot", "new", "top", "rising", "controversial", "best", "gilded",
+const POST_SORTS: [&str; 6] = [
+    "hot", "new", "top", "rising", "controversial", "best",
 ];
-const COMMENT_SORTS: [&str; 9] = [
+const COMMENT_SORTS: [&str; 8] = [
     "confidence", "top", "new", "controversial", "old", "random", "qa", "live",
-    "gilded",
 ];
 
 /// Classify a (possibly wrapped) URL. Always returns a JSON object with a
@@ -803,6 +802,11 @@ mod tests {
         assert!(p.contains("after=t3_x"), "got {}", p);
         let p = listing_path(&json!({"kind":"frontpage"}));
         assert!(p.starts_with("/best.json"), "got {}", p);
+        // The gilded sort was retired by Reddit (its endpoint answers
+        // HTTP 400): a stale "gilded" value falls back to the kind's
+        // default sort instead of being sent upstream.
+        let p = listing_path(&json!({"kind":"subreddit","subreddit":"android","sort":"gilded"}));
+        assert!(p.starts_with("/r/android/hot.json?"), "got {}", p);
     }
 
     #[test]
