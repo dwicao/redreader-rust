@@ -465,6 +465,7 @@ pub fn dispatch(method: &str, args: &Value) -> Result<Value, String> {
         // --- Media helpers ---
         "media.is_video_url" => Ok(json!({"result": util::is_video_file_url(&arg_str(args, "url")?)})),
         "media.is_gif_url" => Ok(json!({"result": util::is_gif_url(&arg_str(args, "url")?)})),
+        "media.gif_image_url" => Ok(json!({"url": util::gif_image_url(&arg_str(args, "url")?)})),
         "media.is_webm_url" => Ok(json!({"result": util::is_webm_url(&arg_str(args, "url")?)})),
         "media.kind_for_url" => Ok(json!({"kind": util::media_kind_for_url(&arg_str(args, "url")?)})),
         "media.sniff_mime" => Ok(json!({

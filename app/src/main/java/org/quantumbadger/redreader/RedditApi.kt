@@ -22,6 +22,9 @@ object RedditApi {
 
     private const val API_BASE = "https://oauth.reddit.com"
 
+    /** Max subreddits fetched at once for a combined feed page. */
+    private const val COMBINED_FETCH_PARALLELISM = 6
+
     // --- low-level HTTP ---
 
     private fun openBare(url: String, method: String): HttpURLConnection {
@@ -270,17 +273,71 @@ object RedditApi {
         }
     }
 
+    /** Subreddits of a combined feed, in order, de-duplicated (a repeat
+     *  would refetch the same page and race its own cache entry), capped
+     *  at 10 so one page stays a bounded number of requests. */
+    fun combinationSubs(combo: String): List<String> =
+        combo.split('+').map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(10)
+
+    /** One subreddit's page inside a combined fetch (error captured, not
+     *  thrown, so one failing subreddit never sinks the whole feed). */
+    private data class CombinedSubResult(
+        val items: JSONArray,
+        val nextCursor: String,
+        val error: Exception?
+    )
+
+    /** Fetch one subreddit's page for a combined feed (blocking IO). */
+    private fun fetchCombinedSubPage(
+        context: Context,
+        sub: String,
+        cursor: String,
+        sort: String,
+        timeFilter: String,
+        limit: Int,
+        fresh: Boolean
+    ): CombinedSubResult {
+        val subArgs = JSONObject()
+            .put("kind", "subreddit")
+            .put("subreddit", sub)
+            .put("sort", sort)
+            .put("timeFilter", timeFilter)
+            .put("after", cursor)
+            .put("limit", limit)
+        return try {
+            val path = listingPath(subArgs)
+            val raw = getJsonText(context, path, fresh)
+            val out = parseListingOrLog(raw, path, context)
+            CombinedSubResult(
+                out.optJSONArray("items") ?: JSONArray(),
+                out.optString("after").ifEmpty { "-" },
+                null
+            )
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            CrashLog.log("RedditApi", "combination sub r/$sub failed cursor=$cursor", e)
+            CombinedSubResult(JSONArray(), cursor, e)
+        }
+    }
+
     /** One page of a combined feed: fetch each subreddit's page (its own
      *  cursor ride along in the combined `after` string), merge+dedupe
      *  in Rust, then apply the usual post filter. A failing subreddit is
-     *  skipped this page (logged); only all-fail surfaces an error. */
+     *  skipped this page (logged); only all-fail surfaces an error.
+     *
+     *  Pages are fetched in parallel (bounded): a first load used to pay
+     *  every subreddit's latency back to back, so a 4-subreddit list took
+     *  sum-of-latencies instead of the slowest single request. Token
+     *  acquisition stays serialized inside AccountManager (synchronized),
+     *  and results are collected by subreddit index, so merge order,
+     *  cursor order and first-error choice are unchanged. */
     private fun fetchCombinedListing(
         context: Context,
         listingArgs: JSONObject,
         fresh: Boolean
     ): Pair<List<RustPost>, String> {
-        val subs = listingArgs.optString("subreddit")
-            .split('+').map { it.trim() }.filter { it.isNotEmpty() }.take(10)
+        val subs = combinationSubs(listingArgs.optString("subreddit"))
         if (subs.isEmpty()) return emptyList<RustPost>() to ""
         val sort = listingArgs.optString("sort")
         val timeFilter = listingArgs.optString("timeFilter")
@@ -292,39 +349,38 @@ object RedditApi {
                 .put("count", subs.size)
         ).optJSONArray("cursors") ?: JSONArray()
         val cursors = List(subs.size) { cursorsArr.optString(it) }
+        val results = kotlinx.coroutines.runBlocking {
+            val out = mutableListOf<CombinedSubResult>()
+            for (chunk in subs.withIndex().chunked(COMBINED_FETCH_PARALLELISM)) {
+                val deferreds = chunk.map { (index, sub) ->
+                    kotlinx.coroutines.async(kotlinx.coroutines.Dispatchers.IO) {
+                        val cursor = cursors[index]
+                        if (cursor == "-") {
+                            CombinedSubResult(JSONArray(), "-", null)
+                        } else {
+                            fetchCombinedSubPage(
+                                context, sub, cursor, sort, timeFilter, limit, fresh
+                            )
+                        }
+                    }
+                }
+                for (deferred in deferreds) out += deferred.await()
+            }
+            out
+        }
         val allItems = JSONArray()
         val nextCursors = mutableListOf<String>()
         var successes = 0
         var firstError: Exception? = null
-        for ((index, sub) in subs.withIndex()) {
-            val cursor = cursors[index]
-            if (cursor == "-") {
-                nextCursors += "-"
-                continue
+        for (result in results) {
+            for (j in 0 until result.items.length()) {
+                result.items.optJSONObject(j)?.let { allItems.put(it) }
             }
-            val subArgs = JSONObject()
-                .put("kind", "subreddit")
-                .put("subreddit", sub)
-                .put("sort", sort)
-                .put("timeFilter", timeFilter)
-                .put("after", cursor)
-                .put("limit", limit)
-            try {
-                val path = listingPath(subArgs)
-                val raw = getJsonText(context, path, fresh)
-                val out = parseListingOrLog(raw, path, context)
-                val items = out.optJSONArray("items") ?: JSONArray()
-                for (j in 0 until items.length()) {
-                    items.optJSONObject(j)?.let { allItems.put(it) }
-                }
-                nextCursors += out.optString("after").ifEmpty { "-" }
+            nextCursors += result.nextCursor
+            if (result.error == null) {
                 successes++
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                CrashLog.log("RedditApi", "combination sub r/$sub failed cursor=$cursor", e)
-                if (firstError == null) firstError = e
-                nextCursors += cursor
+            } else if (firstError == null) {
+                firstError = result.error
             }
         }
         if (successes == 0) {

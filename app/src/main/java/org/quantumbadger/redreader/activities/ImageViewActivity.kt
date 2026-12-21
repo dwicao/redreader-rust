@@ -84,10 +84,12 @@ class ImageViewActivity : BaseActivity() {
         nextButton = findViewById(R.id.next_button)
         prevButton.setOnClickListener { goToPage(currentIndex - 1) }
         nextButton.setOnClickListener { goToPage(currentIndex + 1) }
-        playerView.setOnLongClickListener {
-            showImageMenu()
-            true
-        }
+        // No long-press menu in the viewer: a hold (or a hold starting
+        // at the screen edge) must never steal the gesture-nav back
+        // swipe or pop a menu over the media. Actions live in the
+        // tap-to-show toolbar menu instead. Consume silently so the
+        // underlying views do not show their own long-press UI either.
+        playerView.setOnLongClickListener { true }
         dashUrlExtra = intent.getStringExtra(EXTRA_DASH_URL).orEmpty()
 
         val passedUrls = intent.getStringArrayListExtra(EXTRA_URLS)
@@ -301,10 +303,7 @@ class ImageViewActivity : BaseActivity() {
                 }
             }
         }
-        webView.setOnLongClickListener {
-            showImageMenu()
-            true
-        }
+        webView.setOnLongClickListener { true }
         val mime = if (UiHelpers.isWebmUrl(imageUrl)) "video/webm" else "video/mp4"
         val wantAutoplay = Prefs.videoAutoplay(this)
         val wantLoop = Prefs.videoLoop(this)
@@ -628,11 +627,9 @@ class ImageViewActivity : BaseActivity() {
                     toggleBars()
                     return true
                 }
-                // The custom touch listener consumes every event, which
-                // bypasses framework long-press — so surface it here.
-                override fun onLongPress(e: MotionEvent) {
-                    showImageMenu()
-                }
+                // No onLongPress menu here (deliberately): holds in the
+                // viewer must stay harmless for gesture-nav back. The
+                // same actions are in the tap-to-show toolbar menu.
                 override fun onFling(
                     e1: MotionEvent?, e2: MotionEvent, velocityX: Float, velocityY: Float
                 ): Boolean = handleGalleryFling(e1, e2, velocityX, velocityY)
@@ -658,14 +655,8 @@ class ImageViewActivity : BaseActivity() {
             }
             true
         }
-        imageView.setOnLongClickListener {
-            showImageMenu()
-            true
-        }
-        webView.setOnLongClickListener {
-            showImageMenu()
-            true
-        }
+        imageView.setOnLongClickListener { true }
+        webView.setOnLongClickListener { true }
     }
 
     private fun toggleBars() {
@@ -744,6 +735,7 @@ class ImageViewActivity : BaseActivity() {
         menu.add(0, MENU_COPY, 1, "Copy URL")
         menu.add(0, MENU_BROWSER, 2, "Open in browser")
         menu.add(0, MENU_IMGUR, 3, "Upload to Imgur")
+        menu.add(0, MENU_SAVE, 4, "Save media")
         return true
     }
 
@@ -765,6 +757,10 @@ class ImageViewActivity : BaseActivity() {
                 startActivity(ImgurUploadActivity.intent(this, imageUrl))
                 true
             }
+            MENU_SAVE -> {
+                saveCurrentMedia()
+                true
+            }
             else -> super.onOptionsItemSelected(item)
         }
     }
@@ -774,6 +770,7 @@ class ImageViewActivity : BaseActivity() {
         private const val MENU_COPY = 5002
         private const val MENU_BROWSER = 5003
         private const val MENU_IMGUR = 5004
+        private const val MENU_SAVE = 5005
 
         const val EXTRA_URL = "url"
         const val EXTRA_TITLE = "title"

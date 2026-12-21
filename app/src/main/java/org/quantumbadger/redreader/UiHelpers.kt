@@ -333,6 +333,15 @@ object UiHelpers {
     fun isGifUrl(url: String): Boolean =
         RustCore.call("media.is_gif_url", JSONObject().put("url", url)).optBoolean("result")
 
+    /**
+     * URL to fetch for inline (bitmap) display: Reddit GIF previews with
+     * `?format=mp4` serve video bytes that no bitmap decoder can show, so
+     * the format parameter is dropped and the CDN answers image bytes.
+     * Unchanged for every other URL.
+     */
+    fun gifImageUrl(url: String): String =
+        RustCore.callString("media.gif_image_url", JSONObject().put("url", url), "url")
+
     fun isWebmUrl(url: String): Boolean =
         RustCore.call("media.is_webm_url", JSONObject().put("url", url)).optBoolean("result")
 
@@ -343,8 +352,9 @@ object UiHelpers {
     /**
      * Sniffs the actual image format from magic bytes (CDNs may transcode,
      * so the URL extension is not trustworthy): "gif" | "jpeg" | "png" |
-     * "webp", or null when unrecognized/short. Only the first 16 bytes are
-     * sent to the Rust core (as hex) for sniffing.
+     * "webp" | "avif" | "mp4" (ISO-BMFF container), or null when
+     * unrecognized/short. Only the first 16 bytes are sent to the Rust
+     * core (as hex) for sniffing.
      */
     fun sniffImageMime(bytes: ByteArray): String? {
         val hex = bytes.take(16).joinToString("") { "%02x".format(it) }
@@ -695,8 +705,16 @@ object UiHelpers {
             wrapped.setBounds(0, 0, targetWidth, lineHeight)
             if (!source.isNullOrEmpty()) {
                 UiHelpers.inlineImageScope.launch {
+                    // .gif?format=mp4 previews serve video bytes: fetch
+                    // the image-bytes variant first, and only fall back
+                    // to the original URL (frame extraction in
+                    // decodeInline) when that cannot be served.
+                    val fetchUrl = UiHelpers.gifImageUrl(source)
                     try {
-                        val bytes = ImageLoader.downloadBytes(appContext, source)
+                        var bytes = ImageLoader.downloadBytes(appContext, fetchUrl)
+                        if (bytes == null && fetchUrl != source) {
+                            bytes = ImageLoader.downloadBytes(appContext, source)
+                        }
                         if (bytes == null) {
                             CrashLog.log("InlineImage", "download failed url=$source")
                             return@launch
@@ -709,6 +727,7 @@ object UiHelpers {
                                     "url=$source bytes=${bytes.size}"
                             )
                             ImageLoader.evict(appContext, source)
+                            if (fetchUrl != source) ImageLoader.evict(appContext, fetchUrl)
                             return@launch
                         }
                         withContext(Dispatchers.Main) {
@@ -733,6 +752,7 @@ object UiHelpers {
                     } catch (e: Exception) {
                         CrashLog.log("InlineImage", "load failed url=$source", e)
                         ImageLoader.evict(appContext, source)
+                        if (fetchUrl != source) ImageLoader.evict(appContext, fetchUrl)
                     }
                 }
             }
@@ -748,6 +768,13 @@ object UiHelpers {
             // fall back to a BitmapFactory first-frame decode below so the
             // image still shows instead of vanishing.
             val mime = UiHelpers.sniffImageMime(bytes)
+            // Video bytes behind an image URL (Reddit .gif?format=mp4
+            // previews when the image-bytes variant could not be served):
+            // show the first frame inline; the tap still opens the
+            // viewer, which plays the video itself.
+            if (mime == "mp4" || UiHelpers.isVideoFileUrl(source)) {
+                decodeVideoFrame(bytes, targetWidth)?.let { return it }
+            }
             val animatedCapable = mime == "gif" || mime == "webp" || mime == "avif"
             if (animatedCapable && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
                 (mime != "avif" || Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
@@ -795,6 +822,36 @@ object UiHelpers {
             val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts) ?: return null
             val resources: Resources = appContext.resources
             return BitmapDrawable(resources, bitmap)
+        }
+
+        /** First frame of in-memory video bytes as a drawable (inline
+         *  poster for mp4-format GIF previews), downscaled when huge. */
+        private fun decodeVideoFrame(bytes: ByteArray, targetWidth: Int): Drawable? {
+            val retriever = android.media.MediaMetadataRetriever()
+            val tmp = File(appContext.cacheDir, "inline-frame-${System.nanoTime()}.mp4")
+            return try {
+                tmp.writeBytes(bytes)
+                retriever.setDataSource(tmp.path)
+                val frame = retriever.getFrameAtTime(
+                    0, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC
+                ) ?: retriever.getFrameAtTime(0)
+                frame ?: return null
+                val maxW = (targetWidth.coerceAtLeast(1) * 2)
+                val scaled = if (frame.width > maxW) {
+                    val h = (frame.height.toFloat() * maxW / frame.width)
+                        .toInt().coerceAtLeast(1)
+                    android.graphics.Bitmap.createScaledBitmap(frame, maxW, h, true)
+                } else {
+                    frame
+                }
+                BitmapDrawable(appContext.resources, scaled)
+            } catch (e: Exception) {
+                CrashLog.log("InlineImage", "video frame extract failed", e)
+                null
+            } finally {
+                runCatching { retriever.release() }
+                tmp.delete()
+            }
         }
     }
 

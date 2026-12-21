@@ -414,9 +414,12 @@ class MainActivity : ListingActivity() {
                 if (which < customs.size) {
                     switchFeed("combination", customs[which].subreddits)
                 } else {
-                    showAddCustomSubredditDialog()
+                    showCustomSubredditDialog()
                 }
             }
+            // Edit an existing list (name and/or its subreddits);
+            // long-press below still deletes.
+            .setNeutralButton("Edit…") { _, _ -> showEditCustomSubredditPicker(customs) }
             .setNegativeButton(android.R.string.cancel, null)
             .show()
         // Long-press an entry to delete it.
@@ -435,10 +438,39 @@ class MainActivity : ListingActivity() {
         }
     }
 
-    private fun showAddCustomSubredditDialog() {
-        val nameInput = EditText(this).apply { hint = "Name (e.g. Frontpage mix)" }
+    /** Pick which existing list to edit; [customs] is the snapshot the
+     *  manage dialog was built from (indices stay meaningful here). */
+    private fun showEditCustomSubredditPicker(customs: List<Prefs.CustomSubreddit>) {
+        if (customs.isEmpty()) {
+            UiHelpers.toast(this, "No custom subreddit lists to edit yet")
+            return
+        }
+        val labels = customs.map { "${it.name}  (r/${it.subreddits})" }
+        AlertDialog.Builder(this)
+            .setTitle("Edit custom subreddit list")
+            .setItems(labels.toTypedArray()) { _, which ->
+                showCustomSubredditDialog(existingIndex = which)
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    /**
+     * Add form (no index) or edit form for the list at [existingIndex],
+     * prefilled with its current name/subreddits. Saving an edit keeps
+     * the list's position, rejects duplicates of other lists, and —
+     * when the edited list is the feed currently shown — reloads it
+     * under the new name/combination.
+     */
+    private fun showCustomSubredditDialog(existingIndex: Int? = null) {
+        val existing = existingIndex?.let { Prefs.customSubreddits().getOrNull(it) }
+        val nameInput = EditText(this).apply {
+            hint = "Name (e.g. Frontpage mix)"
+            setText(existing?.name ?: "")
+        }
         val subsInput = EditText(this).apply {
             hint = "Subreddits joined with + (e.g. indonesia+wkwkwkland+finansial+karir)"
+            setText(existing?.subreddits ?: "")
         }
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -447,14 +479,14 @@ class MainActivity : ListingActivity() {
             addView(subsInput)
         }
         AlertDialog.Builder(this)
-            .setTitle("Add custom subreddit list")
+            .setTitle(if (existing == null) "Add custom subreddit list" else "Edit custom subreddit list")
             .setView(layout)
-            .setPositiveButton("Add") { _, _ ->
+            .setPositiveButton(if (existing == null) "Add" else "Save") { _, _ ->
                 val name = nameInput.text.toString().trim().replace("\n", " ")
                 val combo = UiHelpers.normalizeSubredditCombo(subsInput.text.toString())
                 if (name.isEmpty() || combo == null) {
                     UiHelpers.toast(this, "Enter a list name and subreddits joined with + (e.g. indonesia+finansial)")
-                } else {
+                } else if (existing == null) {
                     val customs = Prefs.customSubreddits()
                     val entry = Prefs.CustomSubreddit(name, combo)
                     if (entry !in customs) {
@@ -462,6 +494,23 @@ class MainActivity : ListingActivity() {
                         Prefs.setCustomSubreddits(customs)
                         invalidateOptionsMenu()
                         UiHelpers.toast(this, "Added $name")
+                    }
+                } else if (existingIndex != null) {
+                    val customs = Prefs.customSubreddits()
+                    val entry = Prefs.CustomSubreddit(name, combo)
+                    val updated = Prefs.replacedCustomSubreddits(customs, existingIndex, entry)
+                    if (updated == null) {
+                        UiHelpers.toast(this, "That list already exists")
+                    } else {
+                        Prefs.setCustomSubreddits(updated)
+                        invalidateOptionsMenu()
+                        UiHelpers.toast(this, "Updated $name")
+                        if (feedKind == "combination" && feedSubreddit == existing.subreddits) {
+                            switchFeed("combination", entry.subreddits)
+                        } else {
+                            refreshTitle()
+                        }
+                        showCustomSubredditsDialog()
                     }
                 }
             }

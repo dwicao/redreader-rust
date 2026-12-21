@@ -29,7 +29,67 @@ object Prefs {
         if (!prefs.contains(KEY_DEVICE_ID) || prefs.getString(KEY_DEVICE_ID, null).isNullOrEmpty()) {
             prefs.edit().putString(KEY_DEVICE_ID, UUID.randomUUID().toString()).apply()
         }
+        migrateLayoutDefaults(context)
     }
+
+    /**
+     * One-time move to the current defaults (2-column grid, indent
+     * lines + colourful bars on): installs carrying the former
+     * defaults ("list"/off, persisted by the settings screens) are
+     * switched once, along with fresh installs that only ever had the
+     * getters' fallbacks. An explicit grid_3/grid_4 choice is kept,
+     * and the marker ensures a later deliberate choice is untouched.
+     */
+    private fun migrateLayoutDefaults(context: Context) {
+        if (prefs.contains(KEY_LAYOUT_DEFAULTS_MIGRATED)) return
+        // Best-effort: a malformed stored value must never block startup
+        // (the getters fall back on their own); retry next launch.
+        runCatching {
+            val layoutKey = context.getString(R.string.pref_appearance_post_layout_key)
+            val indentKey = context.getString(R.string.pref_appearance_indentlines_key)
+            val colorfulKey = context.getString(
+                R.string.pref_appearance_indentlines_colorful_key
+            )
+            val migrated = migratedLayoutDefaults(
+                if (prefs.contains(layoutKey)) prefs.getString(layoutKey, null) else null,
+                if (prefs.contains(indentKey)) prefs.getBoolean(indentKey, false) else null,
+                if (prefs.contains(colorfulKey)) prefs.getBoolean(colorfulKey, false) else null
+            )
+            prefs.edit()
+                .putString(layoutKey, migrated.layout)
+                .putBoolean(indentKey, migrated.indentLines)
+                .putBoolean(colorfulKey, migrated.colorfulIndentLines)
+                .putBoolean(KEY_LAYOUT_DEFAULTS_MIGRATED, true)
+                .apply()
+        }
+    }
+
+    /** Effective layout-related defaults after [migrateLayoutDefaults]. */
+    data class LayoutDefaults(
+        val layout: String,
+        val indentLines: Boolean,
+        val colorfulIndentLines: Boolean
+    )
+
+    /**
+     * Pure decision behind [migrateLayoutDefaults]: absent or former
+     * "list" default becomes "grid_2" (explicit grid_3/grid_4 kept);
+     * indent lines end up shown and colourful (absent or former off
+     * both flip on, once). Kept Android-free for JVM tests.
+     */
+    fun migratedLayoutDefaults(
+        currentLayout: String?,
+        @Suppress("UNUSED_PARAMETER") indentLines: Boolean?,
+        @Suppress("UNUSED_PARAMETER") colorfulIndentLines: Boolean?
+    ): LayoutDefaults = LayoutDefaults(
+        layout = if (currentLayout.isNullOrEmpty() || currentLayout == "list") {
+            "grid_2"
+        } else {
+            currentLayout
+        },
+        indentLines = true,
+        colorfulIndentLines = true
+    )
 
     private const val KEY_DEVICE_ID = "rr_rust_device_id"
     private const val KEY_USERNAME = "rr_rust_username"
@@ -43,6 +103,7 @@ object Prefs {
     private const val KEY_LOCAL_SAVED_POSTS = "rr_rust_local_saved_posts"
     private const val KEY_READ_POSTS = "rr_rust_read_post_ids"
     private const val KEY_NOTIFICATIONS = "rr_rust_message_notifications"
+    private const val KEY_LAYOUT_DEFAULTS_MIGRATED = "rr_rust_layout_defaults_grid2_v1"
 
     // --- parsed-value snapshot (rust36) ------------------------------------
     // Font scales and the numeric/list settings below were previously
@@ -319,8 +380,8 @@ object Prefs {
      */
     fun postLayoutColumns(context: Context): Int {
         val value = prefs.getString(
-            context.getString(R.string.pref_appearance_post_layout_key), "list"
-        ) ?: "list"
+            context.getString(R.string.pref_appearance_post_layout_key), "grid_2"
+        ) ?: "grid_2"
         return RustCore.call(
             "prefs.post_layout_columns", JSONObject().put("value", value)
         ).optInt("columns", 1)
@@ -699,6 +760,24 @@ object Prefs {
             val obj = arr.optJSONObject(i)
             CustomSubreddit(obj?.optString("name") ?: "", obj?.optString("subreddits") ?: "")
         }
+    }
+
+    /**
+     * Copy of [list] with the entry at [index] replaced by [entry];
+     * null when the index is out of range or the replacement would
+     * duplicate an entry kept at another index. Pure (Android-free)
+     * so the edit-list flow can be JVM-tested.
+     */
+    fun replacedCustomSubreddits(
+        list: List<CustomSubreddit>,
+        index: Int,
+        entry: CustomSubreddit
+    ): MutableList<CustomSubreddit>? {
+        if (index !in list.indices) return null
+        if (list.withIndex().any { (other, existing) -> other != index && existing == entry }) {
+            return null
+        }
+        return list.toMutableList().also { it[index] = entry }
     }
 
     fun setCustomSubreddits(list: List<CustomSubreddit>) {

@@ -234,6 +234,37 @@ pub fn is_gif_url(url: &str) -> bool {
     u.ends_with(".gif") || u.ends_with(".gifv")
 }
 
+/// URL to fetch when still/animated image bytes are needed: Reddit GIF
+/// previews carrying `?format=mp4` serve MP4 video bytes behind a `.gif`
+/// name, which no bitmap decoder can show inline. Dropping the format
+/// parameter makes the same CDN URL answer animated GIF/WebP bytes
+/// instead (other parameters, e.g. `width`/`s`, and any fragment are
+/// preserved). Any URL that is not an mp4-format `.gif` is unchanged.
+pub fn gif_image_url(url: &str) -> String {
+    if !is_gif_url(url) || query_param_value(url, "format").as_deref() != Some("mp4") {
+        return url.to_string();
+    }
+    let Some((base, rest)) = url.split_once('?') else {
+        return url.to_string();
+    };
+    let (query, frag) = match rest.split_once('#') {
+        Some((q, f)) => (q, format!("#{f}")),
+        None => (rest, String::new()),
+    };
+    let kept: Vec<&str> = query
+        .split('&')
+        .filter(|pair| {
+            let (key, value) = pair.split_once('=').unwrap_or((*pair, ""));
+            !(key.eq_ignore_ascii_case("format") && value.eq_ignore_ascii_case("mp4"))
+        })
+        .collect();
+    if kept.is_empty() {
+        format!("{base}{frag}")
+    } else {
+        format!("{base}?{}{frag}", kept.join("&"))
+    }
+}
+
 pub fn is_webm_url(url: &str) -> bool {
     lower_stripped(url).ends_with(".webm")
 }
@@ -292,7 +323,9 @@ pub fn media_kind_for_url(url: &str) -> &'static str {
 
 /// Sniffs the actual image format from leading bytes given as hex (the
 /// Kotlin shell sends the first 16 bytes; CDNs may transcode, so the URL
-/// extension is not trustworthy): "gif" | "jpeg" | "png" | "webp" | "avif".
+/// extension is not trustworthy): "gif" | "jpeg" | "png" | "webp" |
+/// "avif" | "mp4" (any other ISO-BMFF container: the shell extracts a
+/// video frame instead of bitmap-decoding it).
 pub fn sniff_image_mime_hex(hex: &str) -> Option<&'static str> {
     let bytes = decode_hex(hex)?;
     let b = |i: usize| bytes.get(i).copied();
@@ -328,6 +361,13 @@ pub fn sniff_image_mime_hex(hex: &str) -> Option<&'static str> {
         && (b(11) == Some(0x66) || b(11) == Some(0x73)) // f, or s (sequence)
     {
         Some("avif")
+    } else if bytes.len() >= 8
+        && b(4) == Some(0x66) // f
+        && b(5) == Some(0x74) // t
+        && b(6) == Some(0x79) // y
+        && b(7) == Some(0x70) // p
+    {
+        Some("mp4")
     } else {
         None
     }
@@ -1126,6 +1166,29 @@ mod tests {
         assert_eq!(media_kind_for_url("https://x/a.gif?format=webp"), "gif");
         // is_gif_url is unchanged on purpose (see is_video_file_url).
         assert!(is_gif_url(mp4_gif));
+        // gif_image_url drops format=mp4 so inline decoding gets image
+        // bytes; everything else is untouched.
+        assert_eq!(
+            gif_image_url(mp4_gif),
+            "https://preview.redd.it/geepu510f28i1.gif?width=720&s=1f086e2600ecfcebb1201791bdff64ac1dc87f3a"
+        );
+        assert_eq!(
+            gif_image_url(
+                "https://external-preview.redd.it/v45huX8e19YZS1ZelaJB4h0QNLRgI9vGHpPIEIE65j4.gif?width=268&format=mp4&s=10c9d5808f6b100a54d540f99252db76a0556325"
+            ),
+            "https://external-preview.redd.it/v45huX8e19YZS1ZelaJB4h0QNLRgI9vGHpPIEIE65j4.gif?width=268&s=10c9d5808f6b100a54d540f99252db76a0556325"
+        );
+        assert_eq!(gif_image_url("https://x/a.gif?FORMAT=MP4"), "https://x/a.gif");
+        assert_eq!(
+            gif_image_url("https://x/a.gif?format=mp4#frag"),
+            "https://x/a.gif#frag"
+        );
+        assert_eq!(gif_image_url("https://x/a.gif?width=320"), "https://x/a.gif?width=320");
+        assert_eq!(gif_image_url("https://x/a.gif?format=webp"), "https://x/a.gif?format=webp");
+        assert_eq!(gif_image_url("https://x/a.mp4?format=mp4"), "https://x/a.mp4?format=mp4");
+        assert_eq!(gif_image_url("https://x/a.jpg?format=mp4"), "https://x/a.jpg?format=mp4");
+        assert_eq!(gif_image_url("https://x/a.gif"), "https://x/a.gif");
+        assert_eq!(gif_image_url(""), "");
     }
 
     #[test]
@@ -1141,7 +1204,10 @@ mod tests {
         // .gif URLs when the Accept header allows image/*).
         assert_eq!(sniff_image_mime_hex(&hex_of(b"\x00\x00\x00\x18ftypavif")), Some("avif"));
         assert_eq!(sniff_image_mime_hex(&hex_of(b"\x00\x00\x00\x18ftypavis")), Some("avif"));
-        assert_eq!(sniff_image_mime_hex(&hex_of(b"\x00\x00\x00\x18ftypmp42")), None);
+        // Non-AVIF ISO-BMFF containers report as mp4 so the shell can
+        // extract a video frame instead of failing to bitmap-decode.
+        assert_eq!(sniff_image_mime_hex(&hex_of(b"\x00\x00\x00\x18ftypmp42")), Some("mp4"));
+        assert_eq!(sniff_image_mime_hex(&hex_of(b"\x00\x00\x00\x18ftypisom")), Some("mp4"));
         assert_eq!(sniff_image_mime_hex(""), None);
         assert_eq!(sniff_image_mime_hex(&hex_of(b"GI")), None);
         assert_eq!(sniff_image_mime_hex(&hex_of(b"hello world!")), None);

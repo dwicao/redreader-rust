@@ -1,9 +1,9 @@
 {
-  "version": "1.63-rust36",
-  "versionCode": 204,
-  "tag": "v1.63-rust36",
-  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.63-rust36/RedReaderRust-v1.63-rust36.apk",
+  "version": "1.64-rust37",
+  "versionCode": 205,
+  "tag": "v1.64-rust37",
+  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.64-rust37/RedReaderRust-v1.64-rust37.apk",
   "sha256": "",
   "size": 0,
-  "releaseNotes": "Moves more decision logic into the Rust core in one combined release. Comment thread visibility (collapsed/blocked subtrees, bot/sticky/reaction-GIF/low-score auto-collapse) is now computed by a single Rust call instead of Kotlin rebuild loops. Font scales and numeric/list preferences are fetched in one batched prefs.snapshot call (invalidated automatically on any preference change) instead of one JNI call per getter per refresh. Cache pruning for both the HTTP and image caches is decided in Rust in a single batched call. The hourly inbox checker now diffs unread message ids in Rust and only notifies for genuinely new messages instead of re-notifying the same unread set every hour. Behaviour of all touched areas is preserved; Rust unit tests characterise the moved logic."
+  "releaseNotes": "Combined custom-subreddit feeds now fetch their subreddits in parallel (bounded), so a first load takes the slowest request instead of the sum of all of them. Inline comment GIFs served as format=mp4 previews now display (the image-bytes variant is fetched first, with a video first-frame fallback). New defaults: 2-column grid layout, indent lines and colourful indent bars, applied once over the former defaults. The media viewer's long-press menu is disabled so gesture-nav back is never stolen; its actions remain in the tap-to-show toolbar menu, which also gains Save media. Custom subreddit lists can now be edited in place (Feed -> Manage custom subreddits -> Edit) instead of being recreated."
 }

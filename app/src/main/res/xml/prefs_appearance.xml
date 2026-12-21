@@ -86,7 +86,7 @@
 						android:key="@string/pref_appearance_post_layout_key"
 						android:entries="@array/pref_appearance_post_layout"
 						android:entryValues="@array/pref_appearance_post_layout_return"
-						android:defaultValue="list"/>
+						android:defaultValue="grid_2"/>
 
 		<MultiSelectListPreference
 			android:dialogTitle="@string/pref_appearance_post_subtitle_items_title"
@@ -185,12 +185,12 @@
 
         <CheckBoxPreference android:title="@string/pref_appearance_indentlines_title"
                             android:key="@string/pref_appearance_indentlines_key"
-                            android:defaultValue="false"/>
+                            android:defaultValue="true"/>
 
 		<CheckBoxPreference android:title="@string/pref_appearance_indentlines_colorful_title"
 							android:key="@string/pref_appearance_indentlines_colorful_key"
 							android:summary="@string/pref_appearance_indentlines_colorful_summary"
-							android:defaultValue="false"
+							android:defaultValue="true"
 							android:dependency="@string/pref_appearance_indentlines_key"/>
 
 		<CheckBoxPreference
