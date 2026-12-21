@@ -15,6 +15,7 @@ import androidx.recyclerview.widget.StaggeredGridLayoutManager
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import org.json.JSONObject
 import org.quantumbadger.redreader.AccountManager
+import org.quantumbadger.redreader.ArchiveApi
 import org.quantumbadger.redreader.CrashLog
 import org.quantumbadger.redreader.BaseActivity
 import org.quantumbadger.redreader.LinkHandler
@@ -27,6 +28,7 @@ import org.quantumbadger.redreader.RustMore
 import org.quantumbadger.redreader.RustCore
 import org.quantumbadger.redreader.RustPost
 import org.quantumbadger.redreader.UiHelpers
+import org.quantumbadger.redreader.recoverRemovedComment
 import org.quantumbadger.redreader.adapters.CommentAdapter
 import org.quantumbadger.redreader.adapters.PostAdapter
 
@@ -1062,6 +1064,11 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
         popup.menu.add(0, 5, 0, "Report")
         popup.menu.add(0, 6, 0, "Collapse thread")
         popup.menu.add(0, 7, 0, "Properties")
+        if (ArchiveApi.isRemovedBody(comment.body) &&
+            commentAdapter?.recoveredBody(comment.name) == null
+        ) {
+            popup.menu.add(0, 10, 0, "Recover from archive")
+        }
         if (comment.author.isNotEmpty() && comment.author != "[deleted]") {
             val blocked = comment.author in Prefs.blockedUsers()
             popup.menu.add(
@@ -1072,7 +1079,10 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
         }
         popup.setOnMenuItemClickListener { item ->
             when (item.itemId) {
-                1 -> UiHelpers.copyToClipboard(this, "comment", comment.body)
+                1 -> UiHelpers.copyToClipboard(
+                    this, "comment",
+                    commentAdapter?.recoveredBody(comment.name) ?: comment.body
+                )
                 2 -> LinkHandler.open(
                     this,
                     if (comment.context.startsWith("http")) comment.context
@@ -1087,6 +1097,10 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
                 5 -> reportThing(comment.name)
                 6 -> commentAdapter?.collapseThread(comment)
                 7 -> showCommentProperties(comment)
+                10 -> recoverRemovedComment(comment) { recovered ->
+                    commentAdapter?.applyRecoveredBody(comment, recovered.body)
+                    UiHelpers.toast(this, "Recovered from ${recovered.source}")
+                }
                 8 -> UiHelpers.toggleBlockedUser(this, comment.author) { refreshComments() }
                 9 -> UiHelpers.showUserProfileDialog(this, comment.author)
             }

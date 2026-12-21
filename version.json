@@ -1,9 +1,9 @@
 {
-  "version": "1.66-rust39",
-  "versionCode": 207,
-  "tag": "v1.66-rust39",
-  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.66-rust39/RedReaderRust-v1.66-rust39.apk",
+  "version": "1.67-rust40",
+  "versionCode": 208,
+  "tag": "v1.67-rust40",
+  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.67-rust40/RedReaderRust-v1.67-rust40.apk",
   "sha256": "",
   "size": 0,
-  "releaseNotes": "Comment (and self-post) GIF/image embeds from Reddit's rich-text editor now render: the parser resolves media_metadata instead of dropping it, turning *Processing img <id>...* upload placeholders into their still poster linked to the MP4 rendition, direct format=mp4 GIF image URLs into poster+video form, and ![gif](giphy|...) picker tokens into direct Giphy images. This is the format behind external-preview/preview GIFs that previously showed nothing at all. The signed-URL MP4 frame extraction from the previous release remains as a fallback for direct MP4 image URLs without metadata."
+  "releaseNotes": "Removed/deleted comments can now be recovered from public archives. Long-press a comment showing [removed] or [deleted] and choose Recover from archive: the app looks the comment up by id in Arctic Shift (the maintained Pushshift successor), falls back to PullPush, and splices the archived original body back into the thread with a Recovered from <source> toast. If neither archive has a copy (the comment was removed before any archive captured it), a dialog says so and offers a Wayback Machine thread snapshot when one exists. Copy text on a recovered comment copies the recovered body. Pushshift/Unddit/Removeddit/Ceddit are dead and are not used."
 }

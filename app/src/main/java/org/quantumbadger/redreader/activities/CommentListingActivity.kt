@@ -15,6 +15,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import org.quantumbadger.redreader.AccountManager
+import org.quantumbadger.redreader.ArchiveApi
 import org.quantumbadger.redreader.BaseActivity
 import org.quantumbadger.redreader.LinkHandler
 import org.quantumbadger.redreader.MediaSaver
@@ -25,6 +26,7 @@ import org.quantumbadger.redreader.RustComment
 import org.quantumbadger.redreader.RustMore
 import org.quantumbadger.redreader.RustPost
 import org.quantumbadger.redreader.UiHelpers
+import org.quantumbadger.redreader.recoverRemovedComment
 import org.quantumbadger.redreader.adapters.CommentAdapter
 
 /**
@@ -297,6 +299,11 @@ open class CommentListingActivity : BaseActivity(), CommentAdapter.Callbacks {
         menu.add(0, 11, 0, "Report")
         menu.add(0, 12, 0, "Collapse thread")
         menu.add(0, 13, 0, "Properties")
+        if (ArchiveApi.isRemovedBody(comment.body) &&
+            adapter.recoveredBody(comment.name) == null
+        ) {
+            menu.add(0, 16, 0, "Recover from archive")
+        }
         popup.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 1 -> if (requireLogin()) {
@@ -306,7 +313,10 @@ open class CommentListingActivity : BaseActivity(), CommentAdapter.Callbacks {
                     CommentEditActivity.intent(this, comment.name, comment.body)
                 )
                 3 -> deleteComment(comment)
-                4 -> UiHelpers.copyToClipboard(this, "comment", comment.body)
+                4 -> UiHelpers.copyToClipboard(
+                    this, "comment",
+                    adapter.recoveredBody(comment.name) ?: comment.body
+                )
                 5 -> voteOnComment(comment, 1)
                 6 -> voteOnComment(comment, -1)
                 7 -> toggleSaveComment(comment)
@@ -328,6 +338,10 @@ open class CommentListingActivity : BaseActivity(), CommentAdapter.Callbacks {
                 11 -> reportComment(comment)
                 12 -> adapter.collapseThread(comment)
                 13 -> showCommentProperties(comment)
+                16 -> recoverRemovedComment(comment) { recovered ->
+                    adapter.applyRecoveredBody(comment, recovered.body)
+                    UiHelpers.toast(this, "Recovered from ${recovered.source}")
+                }
                 14 -> UiHelpers.toggleBlockedUser(this, comment.author) { refreshAdapterComments() }
                 15 -> UiHelpers.showUserProfileDialog(this, comment.author)
             }

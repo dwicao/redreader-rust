@@ -215,6 +215,23 @@ class CommentAdapter(private val callbacks: Callbacks) :
     private fun bodyHtml(key: String, markdown: String): String =
         bodyHtmlCache[key] ?: UiHelpers.markdownHtml(markdown).also { bodyHtmlCache[key] = it }
 
+    /** Bodies recovered from public archives for removed/deleted
+     *  comments, keyed by comment name (t1_...). Wins over the live
+     *  API body ("[removed]"/"[deleted]") at bind time. */
+    private val recoveredBodies = mutableMapOf<String, String>()
+
+    fun recoveredBody(name: String): String? = recoveredBodies[name]
+
+    /** Install an archived [body] for [comment]: evict its stale HTML
+     *  cache entry, uncollapse it (and reveal its children), rebind. */
+    fun applyRecoveredBody(comment: RustComment, body: String) {
+        recoveredBodies[comment.name] = body
+        bodyHtmlCache.remove(comment.name)
+        if (comment.collapsed) comment.collapsed = false
+        rebuild()
+        notifyDataSetChanged()
+    }
+
     private var visibleRows: List<Any> = emptyList()
 
     init {
@@ -558,10 +575,11 @@ class CommentAdapter(private val callbacks: Callbacks) :
         )
 
         val locallyBlocked = comment.author in blockedUsers
+        val effectiveBody = recoveredBodies[comment.name] ?: comment.body
         if (comment.collapsed) {
             holder.body.text = when {
                 comment.collapsedReason == "BLOCKED_AUTHOR" || locallyBlocked -> "[blocked author]"
-                comment.body.isEmpty() -> "[deleted]"
+                effectiveBody.isEmpty() -> "[deleted]"
                 else -> "[collapsed]"
             }
             holder.body.setTextColor(secondaryColor)
@@ -570,7 +588,7 @@ class CommentAdapter(private val callbacks: Callbacks) :
             holder.body.setTextColor(secondaryColor)
         } else {
             UiHelpers.setBodyHtml(
-                context, holder.body, bodyHtml(comment.name, comment.body)
+                context, holder.body, bodyHtml(comment.name, effectiveBody)
             )
             holder.body.setTextColor(primaryColor)
         }
