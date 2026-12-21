@@ -497,7 +497,10 @@ fn rewrite_direct_video_images(
         let mut rest = text.as_str();
         while let Some(pos) = rest.find(&needle) {
             match rest[..pos].rfind("![") {
-                Some(img_start) => {
+                Some(img_start) if !rest[img_start + 2..pos].contains("![")
+                    && !rest[img_start + 2..pos].contains("](")
+                    && !rest[img_start + 2..pos].contains('[') =>
+                {
                     let alt = &rest[img_start + 2..pos];
                     out.push_str(&rest[..img_start]);
                     out.push_str(&format!("[![{}]({})]({})", alt, m.display, m.video));
