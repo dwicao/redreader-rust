@@ -183,14 +183,32 @@ object ImageLoader {
     }
 
     /** Stream [url] into [dest] (atomic-ish: writes a temp sibling then
-     *  renames, so a killed download never leaves a truncated cache file). */
+     *  renames, so a killed download never leaves a truncated cache file).
+     *  A signed preview/external-preview URL can be rejected (403) when
+     *  it was minted for a user session; the unsigned i.redd.it original
+     *  of the same file is the reliable fallback. */
     private fun downloadToFile(url: String, dest: File): Boolean {
+        if (downloadToFileOnce(url, dest)) return true
+        val fallback = reddItOriginalUrl(url) ?: return false
+        CrashLog.log("ImageLoader", "retry via i.redd.it original $fallback (from $url)")
+        return downloadToFileOnce(fallback, dest)
+    }
+
+    private fun downloadToFileOnce(url: String, dest: File): Boolean {
         val tmp = File(dest.parentFile, dest.name + "." + Thread.currentThread().id + ".part")
         return try {
             val conn = URL(url).openConnection() as HttpURLConnection
             conn.connectTimeout = 30000
             conn.readTimeout = 60000
             conn.setRequestProperty("User-Agent", AccountManager.userAgent)
+            // Reddit's media CDNs increasingly expect the session token
+            // (signed preview URLs minted for a logged-in user are
+            // rejected without it; public-signed URLs tolerate it).
+            if (isRedditMediaHost(url)) {
+                Prefs.accessToken?.takeIf { it.isNotEmpty() }?.let { token ->
+                    conn.setRequestProperty("Authorization", "Bearer $token")
+                }
+            }
             // GIFs must come back as GIF bytes: preferring webp/avif here
             // makes CDNs transcode them into animated WebP, which older
             // ImageDecoder versions cannot decode inline. Strict
@@ -233,4 +251,29 @@ object ImageLoader {
         // Single typed JNI call (was two JSON round-trips per lookup).
         return File(dir, RustCore.cacheFileName(url))
     }
+}
+
+/** True for Reddit media CDN hosts whose signed URLs may require the
+ *  session Authorization header (preview/external-preview/i/v.redd.it,
+ *  redditmedia thumbnail hosts). */
+fun isRedditMediaHost(url: String): Boolean {
+    val host = runCatching { URL(url).host }.getOrNull().orEmpty()
+    return host == "redd.it" || host.endsWith(".redd.it") ||
+        host == "redditmedia.com" || host.endsWith(".redditmedia.com")
+}
+
+/** Unsigned `i.redd.it` original for a signed preview/external-preview
+ *  URL: same file name, with any `-v0-` slug segment dropped (preview
+ *  names look like `<slug>-v0-<id>.<ext>`; plain names pass through).
+ *  Null when [url] is not a preview-host URL or has no file name. */
+fun reddItOriginalUrl(url: String): String? {
+    val parsed = runCatching { URL(url) }.getOrNull() ?: return null
+    if (parsed.host != "preview.redd.it" && parsed.host != "external-preview.redd.it") {
+        return null
+    }
+    val base = parsed.path.substringAfterLast('/')
+    if (base.isEmpty()) return null
+    val file = base.substringAfterLast("-v0-")
+    if (file.isEmpty()) return null
+    return "https://i.redd.it/$file"
 }

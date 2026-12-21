@@ -97,14 +97,18 @@ pub fn normalize_post(d: &Value) -> Value {
         }
     };
     let url = s(d, "url");
-    let url_overridden = s(d, "url_overridden_by_dest");
+    let url_overridden = html_unescape(&s(d, "url_overridden_by_dest"));
+    // Reddit-CDN URLs below are unescaped: some payloads (anything not
+    // fetched with raw_json=1) carry "&amp;" in query strings, which
+    // breaks the signed preview parameters (HTTP 403 on every
+    // thumbnail/display image). Unescaping is a no-op on clean URLs.
     let media_video = d
         .get("media")
         .and_then(|m| m.get("reddit_video"))
         .and_then(|v| v.get("fallback_url"))
         .and_then(|x| x.as_str())
-        .unwrap_or("")
-        .to_string();
+        .map(html_unescape)
+        .unwrap_or_default();
     // DASH manifest describing the separate video/audio adaptation sets;
     // the native player muxes them itself (no filename guessing).
     let media_dash = d
@@ -112,8 +116,8 @@ pub fn normalize_post(d: &Value) -> Value {
         .and_then(|m| m.get("reddit_video"))
         .and_then(|v| v.get("dash_url"))
         .and_then(|x| x.as_str())
-        .unwrap_or("")
-        .to_string();
+        .map(html_unescape)
+        .unwrap_or_default();
 
     // GIF posts: prefer the mp4 variant from preview when the plain url is a gif.
     let gif_variant = d
@@ -126,8 +130,8 @@ pub fn normalize_post(d: &Value) -> Value {
         .and_then(|m| m.get("source"))
         .and_then(|src| src.get("url"))
         .and_then(|x| x.as_str())
-        .unwrap_or("")
-        .to_string();
+        .map(html_unescape)
+        .unwrap_or_default();
 
     let find_url = if !media_video.is_empty() {
         media_video.clone()
@@ -147,8 +151,8 @@ pub fn normalize_post(d: &Value) -> Value {
         .and_then(|img| img.get("source"))
         .and_then(|src| src.get("url"))
         .and_then(|x| x.as_str())
-        .unwrap_or("")
-        .to_string();
+        .map(html_unescape)
+        .unwrap_or_default();
 
     let preview_resolution_details: Vec<Value> = d
         .get("preview")
@@ -162,7 +166,7 @@ pub fn normalize_post(d: &Value) -> Value {
                 .filter_map(|r| {
                     r.get("url")
                         .and_then(|x| x.as_str())
-                        .map(|u| json!({"url": u, "width": i64_of(r, "width"), "height": i64_of(r, "height")}))
+                        .map(|u| json!({"url": html_unescape(u), "width": i64_of(r, "width"), "height": i64_of(r, "height")}))
                 })
                 .collect()
         })
@@ -176,7 +180,7 @@ pub fn normalize_post(d: &Value) -> Value {
         })
         .collect();
 
-    let thumbnail_raw = s(d, "thumbnail");
+    let thumbnail_raw = html_unescape(&s(d, "thumbnail"));
     let thumbnail = if is_usable_thumbnail(&thumbnail_raw) {
         thumbnail_raw.clone()
     } else {
@@ -308,6 +312,7 @@ pub fn normalize_gallery_items(d: &Value) -> Value {
                 media_id.rsplit('.').next().unwrap_or(&media_id)
             );
         }
+        let url = html_unescape(&url);
         out.push(json!({
             "mediaId": media_id,
             "caption": s(item, "caption"),
@@ -383,6 +388,8 @@ fn comment_media_entries(d: &Value) -> std::collections::HashMap<String, Comment
             let video = if video == still { String::new() } else { video };
             (still, video)
         };
+        let display = html_unescape(&display);
+        let video = html_unescape(&video);
         if display.is_empty() {
             continue;
         }
@@ -940,6 +947,43 @@ mod tests {
         assert_eq!(items[1]["url"], "https://i.redd.it/2.jpg");
         assert_eq!(items[1]["width"], 1600);
         assert_eq!(items[1]["height"], 1200);
+    }
+
+    #[test]
+    fn post_cdn_urls_are_html_unescaped() {
+        // Payloads without raw_json=1 carry "&amp;" in signed preview
+        // URLs; every CDN URL field must come out with plain "&" or
+        // the signature check 403s the thumbnail/display image.
+        let post = json!({
+            "id": "esc1", "title": "t", "author": "u", "subreddit": "pics",
+            "url": "https://i.redd.it/esc1.gif",
+            "thumbnail": "https://preview.redd.it/esc1.png?width=140&amp;height=92&amp;s=aa",
+            "preview": {"images": [{
+                "source": {"url": "https://preview.redd.it/esc1.png?auto=webp&amp;s=bb", "width": 800, "height": 600},
+                "resolutions": [
+                    {"url": "https://preview.redd.it/esc1.png?width=108&amp;s=cc", "width": 108, "height": 81}
+                ],
+                "variants": {"mp4": {"source": {"url": "https://external-preview.redd.it/esc1.gif?width=320&amp;format=mp4&amp;s=dd", "width": 320, "height": 240}}}
+            }]}
+        });
+        let n = normalize_post(&post);
+        assert_eq!(
+            n["thumbnail"],
+            "https://preview.redd.it/esc1.png?width=140&height=92&s=aa"
+        );
+        assert_eq!(
+            n["previewSource"],
+            "https://preview.redd.it/esc1.png?auto=webp&s=bb"
+        );
+        assert_eq!(
+            n["previewResolutions"][0],
+            "https://preview.redd.it/esc1.png?width=108&s=cc"
+        );
+        // GIF post: findUrl prefers the (unescaped) mp4 variant.
+        assert_eq!(
+            n["findUrl"],
+            "https://external-preview.redd.it/esc1.gif?width=320&format=mp4&s=dd"
+        );
     }
 
     #[test]

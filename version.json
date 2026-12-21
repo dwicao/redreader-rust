@@ -1,9 +1,9 @@
 {
-  "version": "1.67-rust40",
-  "versionCode": 208,
-  "tag": "v1.67-rust40",
-  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.67-rust40/RedReaderRust-v1.67-rust40.apk",
+  "version": "1.68-rust41",
+  "versionCode": 209,
+  "tag": "v1.68-rust41",
+  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.68-rust41/RedReaderRust-v1.68-rust41.apk",
   "sha256": "",
   "size": 0,
-  "releaseNotes": "Removed/deleted comments can now be recovered from public archives. Long-press a comment showing [removed] or [deleted] and choose Recover from archive: the app looks the comment up by id in Arctic Shift (the maintained Pushshift successor), falls back to PullPush, and splices the archived original body back into the thread with a Recovered from <source> toast. If neither archive has a copy (the comment was removed before any archive captured it), a dialog says so and offers a Wayback Machine thread snapshot when one exists. Copy text on a recovered comment copies the recovered body. Pushshift/Unddit/Removeddit/Ceddit are dead and are not used."
+  "releaseNotes": "Thumbnails (images and video posters) missing when logged in are fixed with three layers. (1) Image downloads to Reddit media hosts (preview.redd.it, external-preview.redd.it, i.redd.it, v.redd.it, redditmedia) now send the session Authorization header, which signed preview URLs minted for a logged-in user require; anonymous/public-signed URLs tolerate it. (2) All CDN URL fields from the API (thumbnail, preview source/resolutions, GIF mp4 variant, video fallback/dash, gallery and comment media URLs) are HTML-unescaped in the Rust parser, so a stray &amp; can no longer break the signed query string. (3) If a signed preview URL is still rejected, the loader retries the unsigned i.redd.it original of the same file. MediaSaver sends the same header when saving."
 }

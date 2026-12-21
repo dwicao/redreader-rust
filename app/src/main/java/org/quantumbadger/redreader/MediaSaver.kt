@@ -30,6 +30,11 @@ object MediaSaver {
         conn.connectTimeout = 30000
         conn.readTimeout = 120000
         conn.setRequestProperty("User-Agent", AccountManager.userAgent)
+        if (isRedditMediaHost(url)) {
+            Prefs.accessToken?.takeIf { it.isNotEmpty() }?.let { token ->
+                conn.setRequestProperty("Authorization", "Bearer $token")
+            }
+        }
         return try {
             if (conn.responseCode !in 200..299) {
                 CrashLog.log("MediaSaver", "download HTTP ${conn.responseCode} url=$url")
