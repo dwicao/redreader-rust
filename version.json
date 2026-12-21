@@ -1,9 +1,9 @@
 {
-  "version": "1.65-rust38",
-  "versionCode": 206,
-  "tag": "v1.65-rust38",
-  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.65-rust38/RedReaderRust-v1.65-rust38.apk",
+  "version": "1.66-rust39",
+  "versionCode": 207,
+  "tag": "v1.66-rust39",
+  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.66-rust39/RedReaderRust-v1.66-rust39.apk",
   "sha256": "",
   "size": 0,
-  "releaseNotes": "Comment GIF previews served as format=mp4 (preview.redd.it and external-preview.redd.it) now show inline: the signed URL is fetched exactly as-is (any query rewrite is rejected by the CDN with HTTP 403) and a frame is extracted from the MP4 with several seek strategies. The retired Gilded post sort is removed from the sort menus; a stale gilded value now falls back to the default sort instead of HTTP 400. The overflow menu gains a Hide read posts toggle backed by the existing preference, and read posts are now actually hidden from listings while it is on."
+  "releaseNotes": "Comment (and self-post) GIF/image embeds from Reddit's rich-text editor now render: the parser resolves media_metadata instead of dropping it, turning *Processing img <id>...* upload placeholders into their still poster linked to the MP4 rendition, direct format=mp4 GIF image URLs into poster+video form, and ![gif](giphy|...) picker tokens into direct Giphy images. This is the format behind external-preview/preview GIFs that previously showed nothing at all. The signed-URL MP4 frame extraction from the previous release remains as a fallback for direct MP4 image URLs without metadata."
 }

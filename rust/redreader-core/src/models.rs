@@ -185,9 +185,13 @@ pub fn normalize_post(d: &Value) -> Value {
 
     let gallery_items = normalize_gallery_items(d);
 
+    // Resolve rich-text media embeds in the selftext the same way as
+    // comment bodies (upload placeholders, GIF picker tokens).
+    let selftext = rewrite_comment_media(&s(d, "selftext"), &comment_media_entries(d));
+
     // Plain-text selftext precomputed here so list binds never need a
     // markdown JNI call (or the old hashCode-keyed cache) while scrolling.
-    let selftext_plain = crate::markdown::markdown_to_text(&s(d, "selftext"));
+    let selftext_plain = crate::markdown::markdown_to_text(&selftext);
 
     // HD source for the fullscreen viewer: gallery original, else preview
     // source, else the direct post URL, else thumbnail (last resort).
@@ -211,7 +215,7 @@ pub fn normalize_post(d: &Value) -> Value {
         "urlOverridden": url_overridden,
         "findUrl": find_url,
         "permalink": s(d, "permalink"),
-        "selftext": s(d, "selftext"),
+        "selftext": selftext,
         "selftextPlain": selftext_plain,
         "selftextHtml": html_unescape(&s(d, "selftext_html")),
         "numComments": i64_of(d, "num_comments"),
@@ -316,6 +320,216 @@ pub fn normalize_gallery_items(d: &Value) -> Value {
     Value::Array(out)
 }
 
+/// One resolved `media_metadata` entry of a comment: `display` is an
+/// inline-decodable URL (real GIF bytes, or a still poster); `video`
+/// links to the MP4 rendition when the display URL is only a poster
+/// (empty when the display URL itself animates).
+#[derive(Clone)]
+struct CommentMedia {
+    display: String,
+    video: String,
+}
+
+/// Resolve a comment's `media_metadata` map (rich-text uploads and GIF
+/// picker embeds) into display/video URL pairs keyed by metadata id.
+/// Entries that only carry a failure status are skipped.
+fn comment_media_entries(d: &Value) -> std::collections::HashMap<String, CommentMedia> {
+    let mut out: std::collections::HashMap<String, CommentMedia> = Default::default();
+    let Some(map) = d.get("media_metadata").and_then(|m| m.as_object()) else {
+        return out;
+    };
+    let str_of = |v: &Value, k: &str| v.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
+    for (key, meta) in map {
+        let Some(s) = meta.get("s") else { continue };
+        let s_u = str_of(s, "u");
+        let s_gif = str_of(s, "gif");
+        let s_mp4 = str_of(s, "mp4");
+        let is_image = str_of(meta, "e").eq_ignore_ascii_case("Image");
+        let (display, video) = if is_image {
+            (s_u.clone(), String::new())
+        } else if !s_gif.is_empty() && !crate::util::is_video_file_url(&s_gif) {
+            // Real GIF bytes (e.g. i.redd.it): animates inline as-is.
+            (s_gif.clone(), String::new())
+        } else {
+            // Animated entry whose gif rendition is really MP4 bytes
+            // (external-preview/preview `?format=mp4`): show a still
+            // poster (smallest `p` rendition at least 320px wide, else
+            // the largest) and link the video for tap-to-play.
+            let mut still = String::new();
+            let mut fallback = String::new();
+            if let Some(p) = meta.get("p").and_then(|x| x.as_array()) {
+                for r in p {
+                    let u = str_of(r, "u");
+                    if u.is_empty() {
+                        continue;
+                    }
+                    fallback = u.clone();
+                    if i64_of(r, "x") >= 320 {
+                        still = u;
+                        break;
+                    }
+                }
+            }
+            if still.is_empty() {
+                still = fallback;
+            }
+            if still.is_empty() {
+                still = s_u.clone();
+            }
+            if still.is_empty() {
+                still = s_gif.clone();
+            }
+            let video = if !s_mp4.is_empty() { s_mp4.clone() } else { s_gif.clone() };
+            let video = if video == still { String::new() } else { video };
+            (still, video)
+        };
+        if display.is_empty() {
+            continue;
+        }
+        let entry = CommentMedia { display, video };
+        out.insert(key.clone(), entry.clone());
+        let id = str_of(meta, "id");
+        if !id.is_empty() && id != *key {
+            out.insert(id, entry);
+        }
+    }
+    out
+}
+
+fn comment_media_markdown(m: &CommentMedia) -> String {
+    if m.video.is_empty() {
+        format!("![]({})", m.display)
+    } else {
+        format!("[![]({})]({})", m.display, m.video)
+    }
+}
+
+/// Replace `*Processing img <id>...*` placeholders (new-editor uploads)
+/// with image markdown resolved from `media`.
+fn rewrite_processing_placeholders(
+    body: &str,
+    media: &std::collections::HashMap<String, CommentMedia>,
+) -> String {
+    let mut out = String::with_capacity(body.len());
+    let mut rest = body;
+    while let Some(pos) = rest.find("Processing img ") {
+        let after = &rest[pos + "Processing img ".len()..];
+        let id_len: usize = after
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+            .map(|c| c.len_utf8())
+            .sum();
+        let id = &after[..id_len];
+        let tail = &after[id_len..];
+        match media.get(id) {
+            Some(m) if !id.is_empty() && tail.starts_with("...") => {
+                out.push_str(&rest[..pos]);
+                if out.ends_with('*') {
+                    out.pop();
+                }
+                out.push_str(&comment_media_markdown(m));
+                let mut rest2 = &tail[3..];
+                if let Some(stripped) = rest2.strip_prefix('*') {
+                    rest2 = stripped;
+                }
+                rest = rest2;
+            }
+            _ => {
+                out.push_str(&rest[..pos + "Processing img ".len()]);
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Replace `![gif](giphy|<id>[|downsized])` picker tokens with direct
+/// Giphy image markdown (or the resolved metadata entry when present).
+fn rewrite_giphy_tokens(
+    body: &str,
+    media: &std::collections::HashMap<String, CommentMedia>,
+) -> String {
+    const NEEDLE: &str = "![gif](giphy|";
+    let mut out = String::with_capacity(body.len());
+    let mut rest = body;
+    while let Some(pos) = rest.find(NEEDLE) {
+        let after = &rest[pos + NEEDLE.len()..];
+        let Some(end) = after.find(')') else { break };
+        let token = &after[..end];
+        let id = token.split('|').next().unwrap_or("");
+        if id.is_empty() {
+            out.push_str(&rest[..pos + NEEDLE.len()]);
+            rest = after;
+            continue;
+        }
+        let replacement = media
+            .get(&format!("giphy|{token}"))
+            .or_else(|| media.get(&format!("giphy|{id}")))
+            .map(comment_media_markdown)
+            .unwrap_or_else(|| format!("![](https://media.giphy.com/media/{id}/giphy.gif)"));
+        out.push_str(&rest[..pos]);
+        out.push_str(&replacement);
+        rest = &after[end + 1..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Rewrite direct `![alt](<mp4-gif url>)` images whose URL matches a
+/// metadata entry's video rendition to `[![alt](<poster>)](<video>)`
+/// so the inline image is a decodable still and tap still plays video.
+fn rewrite_direct_video_images(
+    body: &str,
+    media: &std::collections::HashMap<String, CommentMedia>,
+) -> String {
+    let mut videos: Vec<&CommentMedia> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for m in media.values() {
+        if !m.video.is_empty() && m.video != m.display && seen.insert(m.video.clone()) {
+            videos.push(m);
+        }
+    }
+    let mut text = body.to_string();
+    for m in videos {
+        let needle = format!("]({})", m.video);
+        let mut out = String::with_capacity(text.len());
+        let mut rest = text.as_str();
+        while let Some(pos) = rest.find(&needle) {
+            match rest[..pos].rfind("![") {
+                Some(img_start) => {
+                    let alt = &rest[img_start + 2..pos];
+                    out.push_str(&rest[..img_start]);
+                    out.push_str(&format!("[![{}]({})]({})", alt, m.display, m.video));
+                    rest = &rest[pos + needle.len()..];
+                }
+                None => {
+                    out.push_str(&rest[..pos + needle.len()]);
+                    rest = &rest[pos + needle.len()..];
+                }
+            }
+        }
+        out.push_str(rest);
+        text = out;
+    }
+    text
+}
+
+/// Resolve comment media embeds (upload placeholders, GIF picker
+/// tokens, direct MP4-format GIF images) against `media_metadata` so
+/// the shell's markdown renderer only sees inline-decodable images.
+fn rewrite_comment_media(
+    body: &str,
+    media: &std::collections::HashMap<String, CommentMedia>,
+) -> String {
+    if media.is_empty() && !body.contains("giphy|") {
+        return body.to_string();
+    }
+    let text = rewrite_processing_placeholders(body, media);
+    let text = rewrite_giphy_tokens(&text, media);
+    rewrite_direct_video_images(&text, media)
+}
+
 pub fn normalize_comment(d: &Value, depth: i64) -> Value {
     let id = s(d, "id");
     let name = {
@@ -328,13 +542,15 @@ pub fn normalize_comment(d: &Value, depth: i64) -> Value {
     };
     let ups = i64_of(d, "ups");
     let downs = i64_of(d, "downs");
+    let media = comment_media_entries(d);
+    let body = rewrite_comment_media(&s(d, "body"), &media);
     json!({
         "kind": "comment",
         "id": id,
         "name": name,
         "author": s(d, "author"),
         "subreddit": s(d, "subreddit"),
-        "body": s(d, "body"),
+        "body": body,
         "bodyHtml": html_unescape(&s(d, "body_html")),
         "score": ups - downs,
         "ups": ups,
@@ -743,6 +959,71 @@ mod tests {
         assert_eq!(derive_audio_url("https://example.com/DASH_720.mp4"), "");
         assert_eq!(derive_audio_url("https://v.redd.it/abc/poster.jpg"), "");
         assert_eq!(derive_audio_url(""), "");
+    }
+
+    #[test]
+    fn comment_media_rewrites() {
+        let comment = |body: &str, meta: Value| {
+            normalize_comment(
+                &json!({
+                    "id": "c1", "name": "t1_c1", "author": "a", "body": body,
+                    "created_utc": 1700000000.0, "ups": 1, "downs": 0,
+                    "link_id": "t3_p1", "media_metadata": meta,
+                }),
+                0,
+            )
+        };
+        // Animated upload whose gif rendition is really MP4 bytes
+        // (external-preview): the placeholder resolves to the still
+        // poster linked to the video rendition.
+        let meta = json!({"abc123": {
+            "id": "abc123", "e": "AnimatedImage",
+            "s": {"x": 356, "y": 200,
+                  "gif": "https://external-preview.redd.it/X.gif?width=356&format=mp4&s=t",
+                  "mp4": "https://external-preview.redd.it/X.gif?width=356&format=mp4&s=t"},
+            "p": [{"u": "https://preview.redd.it/small.jpeg?width=160&s=p", "x": 160, "y": 90},
+                  {"u": "https://preview.redd.it/poster.jpeg?width=356&s=p", "x": 356, "y": 200}]
+        }});
+        let n = comment("*Processing img abc123...*", meta.clone());
+        assert_eq!(
+            n["body"],
+            "[![](https://preview.redd.it/poster.jpeg?width=356&s=p)](https://external-preview.redd.it/X.gif?width=356&format=mp4&s=t)"
+        );
+        // Direct mp4-format image markdown matching the entry keeps
+        // its alt text and gains the poster + video link form.
+        let n = comment(
+            "look ![cat](https://external-preview.redd.it/X.gif?width=356&format=mp4&s=t) done",
+            meta.clone(),
+        );
+        assert_eq!(
+            n["body"],
+            "look [![cat](https://preview.redd.it/poster.jpeg?width=356&s=p)](https://external-preview.redd.it/X.gif?width=356&format=mp4&s=t) done"
+        );
+        // Real GIF bytes (i.redd.it) animate inline, no video link.
+        let meta_gif = json!({"gif1": {"id": "gif1", "e": "AnimatedImage",
+            "s": {"x": 100, "y": 80, "gif": "https://i.redd.it/real.gif"}}});
+        let n = comment("*Processing img gif1...*", meta_gif);
+        assert_eq!(n["body"], "![](https://i.redd.it/real.gif)");
+        // Still image upload resolves to its original URL.
+        let meta_img = json!({"img1": {"id": "img1", "e": "Image",
+            "s": {"x": 800, "y": 600, "u": "https://i.redd.it/photo.jpg"}}});
+        let n = comment("*Processing img img1...*", meta_img);
+        assert_eq!(n["body"], "![](https://i.redd.it/photo.jpg)");
+        // Giphy picker token without usable metadata: direct Giphy URL.
+        let n = comment("hi ![gif](giphy|abcXYZ|downsized) bye", json!({}));
+        assert_eq!(
+            n["body"],
+            "hi ![](https://media.giphy.com/media/abcXYZ/giphy.gif) bye"
+        );
+        // Failed-status entries are skipped; their placeholders stay.
+        let n = comment(
+            "*Processing img missing1...*",
+            json!({"missing1": {"status": "failed"}}),
+        );
+        assert_eq!(n["body"], "*Processing img missing1...*");
+        // No metadata at all: ordinary bodies are untouched.
+        let n = comment("plain text", json!({}));
+        assert_eq!(n["body"], "plain text");
     }
 
     #[test]

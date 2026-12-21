@@ -96,8 +96,8 @@ configure<ApplicationExtension> {
         targetSdk {
             version = release(36)
         }
-        versionCode = 206
-        versionName = "1.65-rust38"
+        versionCode = 207
+        versionName = "1.66-rust39"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
