@@ -1,6 +1,9 @@
 package org.quantumbadger.redreader
 
 import android.content.Context
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -349,11 +352,11 @@ object RedditApi {
                 .put("count", subs.size)
         ).optJSONArray("cursors") ?: JSONArray()
         val cursors = List(subs.size) { cursorsArr.optString(it) }
-        val results = kotlinx.coroutines.runBlocking {
+        val results = runBlocking {
             val out = mutableListOf<CombinedSubResult>()
             for (chunk in subs.withIndex().chunked(COMBINED_FETCH_PARALLELISM)) {
                 val deferreds = chunk.map { (index, sub) ->
-                    kotlinx.coroutines.async(kotlinx.coroutines.Dispatchers.IO) {
+                    async(Dispatchers.IO) {
                         val cursor = cursors[index]
                         if (cursor == "-") {
                             CombinedSubResult(JSONArray(), "-", null)
