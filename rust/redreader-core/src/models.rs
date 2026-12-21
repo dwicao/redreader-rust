@@ -506,7 +506,7 @@ fn rewrite_direct_video_images(
                     out.push_str(&format!("[![{}]({})]({})", alt, m.display, m.video));
                     rest = &rest[pos + needle.len()..];
                 }
-                None => {
+                _ => {
                     out.push_str(&rest[..pos + needle.len()]);
                     rest = &rest[pos + needle.len()..];
                 }
