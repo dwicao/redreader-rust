@@ -3,5 +3,5 @@
      keeps dark-tinted icons readable over any video frame. -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="oval">
-    <solid android:color="#CCFFFFFF" />
+    <solid android:color="#66FFFFFF" />
 </shape>

@@ -1,9 +1,9 @@
 {
-  "version": "1.75-rust48",
-  "versionCode": 216,
-  "tag": "v1.75-rust48",
-  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.75-rust48/RedReaderRust-v1.75-rust48.apk",
+  "version": "1.76-rust49",
+  "versionCode": 217,
+  "tag": "v1.76-rust49",
+  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.76-rust49/RedReaderRust-v1.76-rust49.apk",
   "sha256": "",
   "size": 0,
-  "releaseNotes": "Infinity Mode refinements: small videos are no longer stretched to fill the screen. The player now uses fit sizing (true aspect ratio, no crop) and videos whose natural pixel size fits the screen are shown at that exact size centered on black, as-is. Infinity Mode also honors the Hide read posts setting: read posts are filtered out of the video feed, and videos you watch in Infinity are marked read so they disappear on the next visit when the option is on. A thin seek slider pinned to the very bottom of each video shows playback progress and supports tap/drag scrubbing. The current sort is shown as a chip in the top-right corner; tapping it opens a sort picker (with time filter for Top/Controversial) that reloads the feed in place. The current feed is shown at the top center; tapping it switches between Frontpage, Popular, r/all, custom subreddit lists, or any subreddit by name. The next video is preloaded in the background once the current one finishes loading, so swiping feels instant."
+  "releaseNotes": "Infinity Mode playback fixes: videos no longer get stuck on the loading spinner (the player is now prepared unconditionally after queue/seek on every page attach). Videos at or above screen size now fill the screen fullscreen again (zoom crop), while smaller videos still keep their natural size. The circular chip backgrounds behind the right rail buttons (and the mute button) are now semi-transparent so they interfere less with the video."
 }

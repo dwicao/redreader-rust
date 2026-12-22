@@ -26,6 +26,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.PagerSnapHelper
@@ -243,12 +244,18 @@ class InfinityActivity : BaseActivity() {
             ViewGroup.LayoutParams.MATCH_PARENT,
             Gravity.CENTER
         )
+        holder.playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
         holder.playerView.player = player
         ensureQueue(player)
         if (player.currentMediaItemIndex != pos) player.seekTo(pos, 0L)
+        player.prepare()
         player.volume = if (muted) 0f else 1f
         player.playWhenReady = true
-        if (player.playbackState == Player.STATE_IDLE) player.prepare()
+        CrashLog.log(
+            "InfinityActivity",
+            "attach pos=$pos state=${player.playbackState} " +
+                "index=${player.currentMediaItemIndex} queue=${mediaItems.size}"
+        )
         holder.progress.visibility = View.VISIBLE
         holder.pauseIcon.visibility = View.GONE
         updateKeepScreen()
@@ -276,7 +283,7 @@ class InfinityActivity : BaseActivity() {
     }
 
     /** Small videos keep their natural pixel size instead of being
-     *  stretched to fill the screen; larger ones use fit-fullscreen. */
+     *  stretched to fill the screen; larger ones fill it (zoom crop). */
     private fun applyVideoSize(holder: VideoHolder, videoSize: VideoSize) {
         var vw = videoSize.width
         var vh = videoSize.height
@@ -293,6 +300,9 @@ class InfinityActivity : BaseActivity() {
             if (natural) vh else ViewGroup.LayoutParams.MATCH_PARENT,
             Gravity.CENTER
         )
+        holder.playerView.resizeMode =
+            if (natural) AspectRatioFrameLayout.RESIZE_MODE_FIT
+            else AspectRatioFrameLayout.RESIZE_MODE_ZOOM
     }
 
     private fun updateKeepScreen() {
