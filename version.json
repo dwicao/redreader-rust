@@ -1,9 +1,9 @@
 {
-  "version": "1.81-rust54",
-  "versionCode": 222,
-  "tag": "v1.81-rust54",
-  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.81-rust54/RedReaderRust-v1.81-rust54.apk",
+  "version": "1.82-rust55",
+  "versionCode": 223,
+  "tag": "v1.82-rust55",
+  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.82-rust55/RedReaderRust-v1.82-rust55.apk",
   "sha256": "",
   "size": 0,
-  "releaseNotes": "Infinity Mode clean view: all right-side buttons are now hidden by default. A single toggle button in the bottom-right corner shows or hides the whole rail (vote, comments, share, save post, save media, and mute, which moved into the rail). The choice is remembered across sessions."
+  "releaseNotes": "Infinity Mode: total upvotes and total comments now shown as a text line in the caption block, right above the flair. It stays visible even when the right rail is hidden, and the upvote total updates live after voting or double-tap upvote."
 }

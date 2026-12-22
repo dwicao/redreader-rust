@@ -491,7 +491,12 @@ class InfinityActivity : BaseActivity() {
         holder.downvoteButton.colorFilter =
             if (state.likes == "down") null else themeIconTint()
         holder.upvoteCount.text = UiHelpers.scoreText(state.score)
+        holder.countsText.text = countsLabel(state.score, post.numComments)
     }
+
+    private fun countsLabel(score: Long, numComments: Int): String =
+        "${UiHelpers.scoreText(score)} upvotes \u2022 " +
+            "${UiHelpers.scoreText(numComments.toLong())} comments"
 
     private fun vote(post: RustPost, tappedDir: Int) {
         if (!AccountManager.isLoggedIn()) {
@@ -830,6 +835,7 @@ class InfinityActivity : BaseActivity() {
         private val commentsCount: TextView = itemView.findViewById(R.id.comments_count)
         private val authorText: TextView = itemView.findViewById(R.id.author_text)
         private val metaText: TextView = itemView.findViewById(R.id.meta_text)
+        val countsText: TextView = itemView.findViewById(R.id.counts_text)
         private val flairText: TextView = itemView.findViewById(R.id.flair_text)
         private val titleText: TextView = itemView.findViewById(R.id.title_text)
         private val burstIcon: ImageView = itemView.findViewById(R.id.burst_icon)
@@ -932,6 +938,7 @@ class InfinityActivity : BaseActivity() {
             boundPost = post
             authorText.text = "@${post.author}"
             metaText.text = "r/${post.subreddit} • ${UiHelpers.timeAgoShort(post.createdUtc)}"
+            countsText.text = countsLabel(post.score, post.numComments)
             if (post.linkFlairText.isNotEmpty()) {
                 flairText.visibility = View.VISIBLE
                 flairText.text = post.linkFlairText
