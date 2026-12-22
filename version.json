@@ -1,9 +1,9 @@
 {
-  "version": "1.76-rust49",
-  "versionCode": 217,
-  "tag": "v1.76-rust49",
-  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.76-rust49/RedReaderRust-v1.76-rust49.apk",
+  "version": "1.77-rust50",
+  "versionCode": 218,
+  "tag": "v1.77-rust50",
+  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.77-rust50/RedReaderRust-v1.77-rust50.apk",
   "sha256": "",
   "size": 0,
-  "releaseNotes": "Infinity Mode playback fixes: videos no longer get stuck on the loading spinner (the player is now prepared unconditionally after queue/seek on every page attach). Videos at or above screen size now fill the screen fullscreen again (zoom crop), while smaller videos still keep their natural size. The circular chip backgrounds behind the right rail buttons (and the mute button) are now semi-transparent so they interfere less with the video."
+  "releaseNotes": "Infinity Mode loading overhaul: the playlist preload approach is replaced by a second standby player that buffers the next video as soon as the current one is ready, then swaps in on swipe. This fixes videos getting stuck on the loading spinner when entering Infinity Mode. All videos now fill the screen fullscreen (zoom), with no more small centered videos with black bars on the sides."
 }

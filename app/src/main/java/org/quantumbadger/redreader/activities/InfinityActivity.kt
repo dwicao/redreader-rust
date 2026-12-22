@@ -23,10 +23,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
-import androidx.media3.common.VideoSize
-import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.PagerSnapHelper
@@ -54,7 +51,6 @@ import androidx.core.content.ContextCompat
  * the Shorts/TikTok layout: actions over the picture's right edge,
  * title/author/subreddit along the bottom.
  */
-@OptIn(UnstableApi::class)
 class InfinityActivity : BaseActivity() {
 
     private lateinit var recyclerView: RecyclerView
@@ -73,11 +69,13 @@ class InfinityActivity : BaseActivity() {
     private var currentPos = 0
     private var muted = false
     private var resumeOnReturn = false
+    private var standbyPlayer: ExoPlayer? = null
+    private var standbyPos = -1
+    private var activeReady = false
     private val handler = Handler(Looper.getMainLooper())
     private var scrubbing = false
 
     private val items = mutableListOf<RustPost>()
-    private val mediaItems = mutableListOf<MediaItem>()
     private var afterCursor: String? = null
     private var fetchedCount = 0
     private var loadingBatch = false
@@ -140,14 +138,16 @@ class InfinityActivity : BaseActivity() {
             }
         })
 
-        exoPlayer = ExoPlayer.Builder(this).build().also { player ->
-            player.repeatMode = Player.REPEAT_MODE_ONE
-            player.preloadConfiguration =
-                ExoPlayer.PreloadConfiguration(10_000_000L)
-            player.addListener(playerListener)
-        }
+        exoPlayer = buildPlayer()
+        standbyPlayer = buildPlayer()
         loadBatch(first = true)
     }
+
+    private fun buildPlayer(): ExoPlayer =
+        ExoPlayer.Builder(this).build().also { player ->
+            player.repeatMode = Player.REPEAT_MODE_ONE
+            player.addListener(makePlayerListener(player))
+        }
 
     private fun buildArgs(after: String, count: Int): JSONObject =
         RustCore.call(
@@ -233,28 +233,40 @@ class InfinityActivity : BaseActivity() {
             recyclerView.post { attachToPosition(pos) }
             return
         }
-        val player = exoPlayer ?: return
+        val current = exoPlayer ?: return
         if (holder.playerView === currentPlayerView && pos == currentPos) return
         currentPlayerView?.player = null
         currentPlayerView = holder.playerView
         currentPos = pos
         val post = items[pos]
+        val standby = standbyPlayer
+        val swapped = standby != null && standbyPos == pos
+        var player = current
+        if (swapped) {
+            player = standby!!
+            standbyPlayer = current
+            standbyPos = -1
+            exoPlayer = player
+        }
         holder.playerView.layoutParams = FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT,
             Gravity.CENTER
         )
-        holder.playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
         holder.playerView.player = player
-        ensureQueue(player)
-        if (player.currentMediaItemIndex != pos) player.seekTo(pos, 0L)
-        player.prepare()
+        if (!swapped) {
+            player.setMediaItem(mediaItemFor(post))
+            player.prepare()
+        } else if (player.playbackState == Player.STATE_IDLE) {
+            player.prepare()
+        }
         player.volume = if (muted) 0f else 1f
         player.playWhenReady = true
+        activeReady = player.playbackState == Player.STATE_READY
         CrashLog.log(
             "InfinityActivity",
-            "attach pos=$pos state=${player.playbackState} " +
-                "index=${player.currentMediaItemIndex} queue=${mediaItems.size}"
+            "attach pos=$pos swapped=$swapped state=${player.playbackState} " +
+                "standbyPos=$standbyPos"
         )
         holder.progress.visibility = View.VISIBLE
         holder.pauseIcon.visibility = View.GONE
@@ -262,6 +274,7 @@ class InfinityActivity : BaseActivity() {
         post.isRead = true
         Prefs.markPostRead(post.id)
         startProgressUpdater()
+        if (activeReady) maybePrepareNext()
     }
 
     private fun mediaItemFor(post: RustPost): MediaItem =
@@ -272,37 +285,19 @@ class InfinityActivity : BaseActivity() {
             MediaItem.Builder().setUri(post.mediaVideoUrl.ifEmpty { post.findUrl }).build()
         }
 
-    /** Mirrors every loaded post into the player's playlist. Appending
-     *  via addMediaItems leaves ongoing playback untouched, and the
-     *  playlist preload buffers the next item while the current plays. */
-    private fun ensureQueue(player: ExoPlayer) {
-        if (mediaItems.size >= items.size) return
-        val newItems = (mediaItems.size until items.size).map { mediaItemFor(items[it]) }
-        mediaItems.addAll(newItems)
-        player.addMediaItems(newItems)
-    }
-
-    /** Small videos keep their natural pixel size instead of being
-     *  stretched to fill the screen; larger ones fill it (zoom crop). */
-    private fun applyVideoSize(holder: VideoHolder, videoSize: VideoSize) {
-        var vw = videoSize.width
-        var vh = videoSize.height
-        if (vw <= 0 || vh <= 0) return
-        if (videoSize.unappliedRotationDegrees % 180 != 0) {
-            val t = vw
-            vw = vh
-            vh = t
-        }
-        val metrics = resources.displayMetrics
-        val natural = vw <= metrics.widthPixels && vh <= metrics.heightPixels
-        holder.playerView.layoutParams = FrameLayout.LayoutParams(
-            if (natural) vw else ViewGroup.LayoutParams.MATCH_PARENT,
-            if (natural) vh else ViewGroup.LayoutParams.MATCH_PARENT,
-            Gravity.CENTER
-        )
-        holder.playerView.resizeMode =
-            if (natural) AspectRatioFrameLayout.RESIZE_MODE_FIT
-            else AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+    /** Once the active video is ready, buffer the next one on the
+     *  standby player so swiping to it starts instantly. */
+    private fun maybePrepareNext() {
+        if (!activeReady) return
+        val nextPos = currentPos + 1
+        if (nextPos !in items.indices) return
+        if (standbyPos == nextPos) return
+        val standby = standbyPlayer ?: return
+        standby.setMediaItem(mediaItemFor(items[nextPos]))
+        standby.volume = if (muted) 0f else 1f
+        standby.playWhenReady = false
+        standby.prepare()
+        standbyPos = nextPos
     }
 
     private fun updateKeepScreen() {
@@ -341,34 +336,44 @@ class InfinityActivity : BaseActivity() {
         handler.removeCallbacks(progressUpdater)
     }
 
-    private val playerListener = object : Player.Listener {
-        override fun onPlaybackStateChanged(playbackState: Int) {
-            val holder = currentHolder()
-            holder?.progress?.visibility =
-                if (playbackState == Player.STATE_BUFFERING) View.VISIBLE else View.GONE
-            updateKeepScreen()
-        }
+    /** Per-player listener: only the active player's events may touch
+     *  the UI; READY on the active player triggers standby preloading. */
+    private fun makePlayerListener(owner: ExoPlayer): Player.Listener =
+        object : Player.Listener {
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (owner !== exoPlayer) return
+                val holder = currentHolder()
+                holder?.progress?.visibility =
+                    if (playbackState == Player.STATE_BUFFERING) View.VISIBLE else View.GONE
+                if (playbackState == Player.STATE_READY) {
+                    activeReady = true
+                    maybePrepareNext()
+                }
+                updateKeepScreen()
+            }
 
-        override fun onIsPlayingChanged(isPlaying: Boolean) {
-            val holder = currentHolder()
-            holder?.pauseIcon?.visibility = if (isPlaying) View.GONE else View.VISIBLE
-            updateKeepScreen()
-        }
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (owner !== exoPlayer) return
+                val holder = currentHolder()
+                holder?.pauseIcon?.visibility =
+                    if (isPlaying) View.GONE else View.VISIBLE
+                updateKeepScreen()
+            }
 
-        override fun onVideoSizeChanged(videoSize: VideoSize) {
-            val holder = currentHolder() ?: return
-            applyVideoSize(holder, videoSize)
-        }
-
-        override fun onPlayerError(error: PlaybackException) {
-            CrashLog.log("InfinityActivity", "playback error at $currentPos", error)
-            currentHolder()?.progress?.visibility = View.GONE
-            val next = currentPos + 1
-            if (next < items.size) {
-                recyclerView.smoothScrollToPosition(next)
+            override fun onPlayerError(error: PlaybackException) {
+                if (owner !== exoPlayer) {
+                    standbyPos = -1
+                    CrashLog.log("InfinityActivity", "standby playback error", error)
+                    return
+                }
+                CrashLog.log("InfinityActivity", "playback error at $currentPos", error)
+                currentHolder()?.progress?.visibility = View.GONE
+                val next = currentPos + 1
+                if (next < items.size) {
+                    recyclerView.smoothScrollToPosition(next)
+                }
             }
         }
-    }
 
     private fun voteStateFor(post: RustPost): VoteUi =
         voteState.getOrPut(post.name) { VoteUi(post.likes, post.score) }
@@ -581,7 +586,6 @@ class InfinityActivity : BaseActivity() {
     private fun resetFeed() {
         loadToken++
         items.clear()
-        mediaItems.clear()
         afterCursor = null
         fetchedCount = 0
         loadingBatch = false
@@ -589,6 +593,9 @@ class InfinityActivity : BaseActivity() {
         currentPos = 0
         stopProgressUpdater()
         exoPlayer?.stop()
+        standbyPlayer?.stop()
+        standbyPos = -1
+        activeReady = false
         currentPlayerView?.player = null
         currentPlayerView = null
         adapter.notifyDataSetChanged()
@@ -721,6 +728,8 @@ class InfinityActivity : BaseActivity() {
     override fun onDestroy() {
         exoPlayer?.release()
         exoPlayer = null
+        standbyPlayer?.release()
+        standbyPlayer = null
         super.onDestroy()
     }
 
