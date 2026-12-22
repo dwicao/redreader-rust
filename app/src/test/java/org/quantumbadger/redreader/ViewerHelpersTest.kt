@@ -95,6 +95,43 @@ class ViewerHelpersTest {
         assertEquals(2f, UiHelpers.gatedVideoScale(true, 2f, 1f), 0.001f)
     }
 
+    private fun postFixture(extra: String): RustPost = RustPost.fromJson(
+        JSONObject(
+            """
+            {"kind":"post","id":"v1","name":"t3_v1","title":"T","author":"u",
+             "subreddit":"videos","numComments":12,"score":100,"createdUtc":1700000000.0,
+             "likes":"none","linkFlairText":"", $extra}
+            """.trimIndent()
+        )
+    )
+
+    @Test
+    fun infinityVideoFilter() {
+        assertTrue(UiHelpers.isInfinityVideo(postFixture("\"isVideo\":true,\"findUrl\":\"https://v.redd.it/abc/DASH_720.mp4\"")))
+        assertTrue(UiHelpers.isInfinityVideo(postFixture("\"isVideo\":false,\"findUrl\":\"https://example.com/clip.mp4?tok=1\"")))
+        assertTrue(UiHelpers.isInfinityVideo(postFixture("\"isVideo\":false,\"findUrl\":\"https://example.com/clip.WEBM\"")))
+        assertTrue(UiHelpers.isInfinityVideo(postFixture("\"isVideo\":false,\"findUrl\":\"https://example.com/stream.m3u8\"")))
+        // GIFs (incl. format=mp4 GIF variants) and embeds are excluded.
+        assertFalse(UiHelpers.isInfinityVideo(postFixture("\"isVideo\":false,\"findUrl\":\"https://i.redd.it/x.gif\"")))
+        assertFalse(UiHelpers.isInfinityVideo(postFixture("\"isVideo\":false,\"findUrl\":\"https://external-preview.redd.it/x.gif?width=320&format=mp4&s=aa\"")))
+        assertFalse(UiHelpers.isInfinityVideo(postFixture("\"isVideo\":false,\"findUrl\":\"https://www.youtube.com/watch?v=abc\"")))
+        assertFalse(UiHelpers.isInfinityVideo(postFixture("\"isVideo\":false,\"findUrl\":\"https://i.redd.it/photo.jpg\"")))
+    }
+
+    @Test
+    fun voteToggleAndDelta() {
+        assertEquals(1, UiHelpers.voteToggle("none", 1))
+        assertEquals(0, UiHelpers.voteToggle("up", 1))
+        assertEquals(-1, UiHelpers.voteToggle("up", -1))
+        assertEquals(0, UiHelpers.voteToggle("down", -1))
+        assertEquals(1, UiHelpers.voteToggle("down", 1))
+        assertEquals(1L, UiHelpers.voteDelta("none", 1))
+        assertEquals(-1L, UiHelpers.voteDelta("up", 0))
+        assertEquals(-2L, UiHelpers.voteDelta("up", -1))
+        assertEquals(2L, UiHelpers.voteDelta("down", 1))
+        assertEquals(0L, UiHelpers.voteDelta("none", 0))
+    }
+
     @Test
     fun keepScreenOnOnlyWhilePlaying() {
         assertTrue(UiHelpers.videoKeepScreenOn(true, Player.STATE_READY))

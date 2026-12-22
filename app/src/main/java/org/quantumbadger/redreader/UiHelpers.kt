@@ -110,6 +110,41 @@ object UiHelpers {
     }
 
     /**
+     * True when [post] is playable as a fullscreen-feed video: a Reddit
+     * video post or a direct video-file link. GIFs (including
+     * format=mp4 GIFs) and embed pages are excluded.
+     */
+    fun isInfinityVideo(post: RustPost): Boolean {
+        if (post.isVideo) return true
+        val path = post.findUrl.substringBefore('?').lowercase()
+        return path.endsWith(".mp4") || path.endsWith(".webm") ||
+            path.endsWith(".mov") || path.endsWith(".m3u8")
+    }
+
+    /** Vote dir to send after tapping [tappedDir] given the current
+     *  likes state ("up" | "down" | "none"): tapping the active dir
+     *  again turns the vote off. */
+    fun voteToggle(currentLikes: String, tappedDir: Int): Int =
+        if ((currentLikes == "up" && tappedDir == 1) ||
+            (currentLikes == "down" && tappedDir == -1)
+        ) 0 else tappedDir
+
+    /** Score delta when moving from [currentLikes] to [newDir]. */
+    fun voteDelta(currentLikes: String, newDir: Int): Long {
+        fun value(dir: Int): Long = when (dir) {
+            1 -> 1L
+            -1 -> -1L
+            else -> 0L
+        }
+        val current = when (currentLikes) {
+            "up" -> 1
+            "down" -> -1
+            else -> 0
+        }
+        return value(newDir) - value(current)
+    }
+
+    /**
      * Whether the screen must stay on for native video playback:
      * while play-when-ready is engaged and the player is buffering or
      * ready (buffering included so a stall cannot sleep the screen

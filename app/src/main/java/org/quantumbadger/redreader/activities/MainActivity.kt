@@ -237,15 +237,16 @@ class MainActivity : ListingActivity() {
         menu.add(0, MENU_SAVED, 4, "Saved posts")
         menu.add(0, MENU_INBOX, 5, "Inbox").isVisible = AccountManager.isLoggedIn()
         menu.add(0, MENU_SUBMIT, 6, "Submit a post").isVisible = AccountManager.isLoggedIn()
-        menu.add(0, MENU_SETTINGS, 7, "Settings")
-        menu.add(0, MENU_CHANGELOG, 8, "Changelog")
-        menu.add(0, MENU_ABOUT, 9, "About")
+        menu.add(0, MENU_INFINITY, 7, "Infinity Mode")
+        menu.add(0, MENU_SETTINGS, 8, "Settings")
+        menu.add(0, MENU_CHANGELOG, 9, "Changelog")
+        menu.add(0, MENU_ABOUT, 10, "About")
         val loginTitle = if (AccountManager.isLoggedIn()) {
             "Log out (${Prefs.username})"
         } else {
             "Log in"
         }
-        menu.add(0, MENU_LOGIN, 10, loginTitle)
+        menu.add(0, MENU_LOGIN, 11, loginTitle)
     }
 
     override fun onListingMenuItem(item: MenuItem): Boolean {
@@ -279,6 +280,12 @@ class MainActivity : ListingActivity() {
             }
             MENU_SUBMIT -> {
                 startActivity(Intent(this, PostSubmitActivity::class.java))
+                true
+            }
+            MENU_INFINITY -> {
+                startActivity(
+                    InfinityActivity.intent(this, feedKind, feedSubreddit, sort, timeFilter)
+                )
                 true
             }
             MENU_SETTINGS -> {
@@ -716,5 +723,6 @@ class MainActivity : ListingActivity() {
         private const val MENU_CHANGELOG = 2007
         private const val MENU_ABOUT = 2008
         private const val MENU_LOGIN = 2009
+        private const val MENU_INFINITY = 2012
     }
 }

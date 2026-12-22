@@ -1,9 +1,9 @@
 {
-  "version": "1.72-rust45",
-  "versionCode": 213,
-  "tag": "v1.72-rust45",
-  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.72-rust45/RedReaderRust-v1.72-rust45.apk",
+  "version": "1.73-rust46",
+  "versionCode": 214,
+  "tag": "v1.73-rust46",
+  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.73-rust46/RedReaderRust-v1.73-rust46.apk",
   "sha256": "",
   "size": 0,
-  "releaseNotes": "Video pan responsiveness and double-tap reset. WebView video transforms were sent via evaluateJavascript on every motion event (IPC queueing lag); they are now coalesced to one update per display frame with the latest state. After a pinch, lifting one finger now resumes pan from the remaining finger instead of staying dead until the next touch. Double-tapping the video resets zoom and pan back to fit (verified: media3 PlayerView has no built-in double-tap seek to conflict with); the session zoom latch stays set, and the first-open pan lock is unchanged."
+  "releaseNotes": "New Infinity Mode (home overflow menu): a fullscreen TikTok/Shorts-style vertical video feed over the currently selected feed and sort, filtered to video posts only. Videos autoplay unmuted and loop; vertical paging snaps one video per swipe with endless pagination. Each page has a right-hand action rail (upvote with total, downvote, comments with total, share), a bottom caption block (author, subreddit and age, flair, title) that opens the post, tap-to-pause/play, and TikTok-style double-tap to upvote. Playback uses one shared ExoPlayer re-attached per page (DASH or progressive file), and the screen is kept awake while playing."
 }

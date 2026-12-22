@@ -168,6 +168,11 @@
             android:theme="@style/RR.Dark"
             android:exported="false" />
 
+        <activity android:name=".activities.InfinityActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:theme="@style/RR.Dark"
+            android:exported="false" />
+
         <activity android:name=".activities.CommentReplyActivity"
             android:configChanges="orientation|screenSize|keyboardHidden"
             android:exported="false" />
