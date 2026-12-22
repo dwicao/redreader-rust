@@ -156,6 +156,18 @@ class ImageViewActivity : BaseActivity() {
         imageUrl = url
         progress.visibility = View.VISIBLE
         updateCounter()
+        // A DASH manifest extra means this page is a video regardless of
+        // how the page URL classifies (e.g. a reddit.com .../player page
+        // URL is neither .mp4 nor .webm and would fall through to the
+        // bitmap path, which cannot decode it).
+        if (currentIndex == initialIndex && dashUrlExtra.isNotEmpty()) {
+            CrashLog.log(
+                "ImageViewActivity",
+                "dash dispatch url=$url dash=$dashUrlExtra"
+            )
+            showVideo()
+            return
+        }
         when (UiHelpers.mediaKindForUrl(url)) {
             "video" -> showVideo()
             "gif" -> showGif()

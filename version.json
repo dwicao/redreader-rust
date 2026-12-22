@@ -1,9 +1,9 @@
 {
-  "version": "1.85-rust58",
-  "versionCode": 226,
-  "tag": "v1.85-rust58",
-  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.85-rust58/RedReaderRust-v1.85-rust58.apk",
+  "version": "1.86-rust59",
+  "versionCode": 227,
+  "tag": "v1.86-rust59",
+  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.86-rust59/RedReaderRust-v1.86-rust59.apk",
   "sha256": "",
   "size": 0,
-  "releaseNotes": "Fixed comment video links (reddit.com/link/<id>/video/<id>/player) not playing in the in-app viewer. Playback no longer depends on fetching the post successfully: when the post lookup yields no DASH manifest (or fails), the manifest derived from the video slug is played instead."
+  "releaseNotes": "Fixed comment video links (reddit.com/link/<id>/video/<id>/player) showing 'Image failed to load: Bitmap decode returned null'. The viewer now goes straight to the video player when a DASH manifest is supplied, instead of classifying the page URL as an image and trying to decode it as a bitmap."
 }
