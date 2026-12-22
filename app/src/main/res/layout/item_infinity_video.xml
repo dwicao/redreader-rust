@@ -58,8 +58,8 @@
         android:indeterminateTint="#FFFFFF"
         android:visibility="gone" />
 
-    <!-- Caption block: author, subreddit + age, upvote/comment counts,
-         flair, title. Tap anywhere here opens the post. -->
+    <!-- Caption block: author, subreddit + age, flair, upvote/comment
+         counts, title. Tap anywhere here opens the post. -->
     <LinearLayout
         android:id="@+id/caption_block"
         android:layout_width="match_parent"
@@ -87,18 +87,6 @@
             android:textSize="12sp" />
 
         <TextView
-            android:id="@+id/counts_text"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:shadowColor="#80000000"
-            android:shadowDx="1"
-            android:shadowDy="1"
-            android:shadowRadius="3"
-            android:textColor="#DDDDDD"
-            android:textSize="12sp" />
-
-        <TextView
             android:id="@+id/flair_text"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
@@ -111,6 +99,18 @@
             android:textColor="#FFFFFF"
             android:textSize="11sp"
             android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/counts_text"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:shadowColor="#80000000"
+            android:shadowDx="1"
+            android:shadowDy="1"
+            android:shadowRadius="3"
+            android:textColor="#DDDDDD"
+            android:textSize="12sp" />
 
         <TextView
             android:id="@+id/title_text"

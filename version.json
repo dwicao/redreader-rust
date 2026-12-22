@@ -1,9 +1,9 @@
 {
-  "version": "1.83-rust56",
-  "versionCode": 224,
-  "tag": "v1.83-rust56",
-  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.83-rust56/RedReaderRust-v1.83-rust56.apk",
+  "version": "1.84-rust57",
+  "versionCode": 225,
+  "tag": "v1.84-rust57",
+  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.84-rust57/RedReaderRust-v1.84-rust57.apk",
   "sha256": "",
   "size": 0,
-  "releaseNotes": "Infinity Mode buttons restyled: transparent fill with a thin themed border. Icon buttons (rail toggle, back, and the right rail) get a circular ring, and the feed/sort text buttons get a pill outline. The video now shows through the buttons in both dark and light themes."
+  "releaseNotes": "Infinity Mode caption order fixed: the flair chip now sits directly below the subreddit and time line, with the upvote/comment counts line below the flair and above the title."
 }
