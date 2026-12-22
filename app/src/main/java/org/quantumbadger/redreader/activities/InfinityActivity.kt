@@ -122,6 +122,7 @@ class InfinityActivity : BaseActivity() {
         feedButton = findViewById(R.id.feed_button)
         updateFeedLabel()
         feedButton.setOnClickListener { showFeedDialog() }
+        applyTopTheme()
 
         layoutManager = LinearLayoutManager(this, LinearLayoutManager.VERTICAL, false)
         recyclerView.layoutManager = layoutManager
@@ -268,7 +269,8 @@ class InfinityActivity : BaseActivity() {
             "attach pos=$pos swapped=$swapped state=${player.playbackState} " +
                 "standbyPos=$standbyPos"
         )
-        holder.progress.visibility = View.VISIBLE
+        holder.progress.visibility =
+            if (player.playbackState == Player.STATE_BUFFERING) View.VISIBLE else View.GONE
         holder.pauseIcon.visibility = View.GONE
         updateKeepScreen()
         post.isRead = true
@@ -391,6 +393,24 @@ class InfinityActivity : BaseActivity() {
     private fun applyRailTheme(button: ImageButton) {
         button.background = ContextCompat.getDrawable(this, railChipRes())
         button.colorFilter = themeIconTint()
+    }
+
+    /** Top controls (back/feed/sort) follow the device theme like the
+     *  rail: translucent pill backgrounds, tinted icon, themed text. */
+    private fun applyTopTheme() {
+        val dark = Prefs.isDarkTheme(this)
+        val chip = ContextCompat.getDrawable(
+            this,
+            if (dark) R.drawable.bg_infinity_top_chip_dark
+            else R.drawable.bg_infinity_top_chip_light
+        )
+        backButton.background = chip
+        feedButton.background = chip
+        sortButton.background = chip
+        backButton.colorFilter = themeIconTint()
+        val textColor = if (dark) Color.WHITE else Color.parseColor("#DE000000")
+        feedButton.setTextColor(textColor)
+        sortButton.setTextColor(textColor)
     }
 
     private fun toggleMute() {
@@ -895,10 +915,6 @@ class InfinityActivity : BaseActivity() {
             commentsButton.colorFilter = tint
             shareButton.colorFilter = tint
             saveMediaButton.colorFilter = tint
-            pauseIcon.colorFilter = PorterDuffColorFilter(
-                if (dark) Color.WHITE else Color.parseColor("#DE000000"),
-                PorterDuff.Mode.SRC_IN
-            )
             applySaveUi(this)
             applyVoteUi(this)
         }

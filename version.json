@@ -1,9 +1,9 @@
 {
-  "version": "1.77-rust50",
-  "versionCode": 218,
-  "tag": "v1.77-rust50",
-  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.77-rust50/RedReaderRust-v1.77-rust50.apk",
+  "version": "1.78-rust51",
+  "versionCode": 219,
+  "tag": "v1.78-rust51",
+  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.78-rust51/RedReaderRust-v1.78-rust51.apk",
   "sha256": "",
   "size": 0,
-  "releaseNotes": "Infinity Mode loading overhaul: the playlist preload approach is replaced by a second standby player that buffers the next video as soon as the current one is ready, then swaps in on swipe. This fixes videos getting stuck on the loading spinner when entering Infinity Mode. All videos now fill the screen fullscreen (zoom), with no more small centered videos with black bars on the sides."
+  "releaseNotes": "Infinity Mode visual cleanup: right rail buttons now sit in hollow outline rings instead of filled circles, so the video shows through. The top controls (back, feed picker, sort picker) are smaller, more transparent, and follow the device theme like the rail. The center loading spinner now disappears correctly on preloaded videos (it previously stayed visible after player swap) and is tinted neutral white instead of red. The paused indicator is now white bars on a translucent dark disc, readable over any video in both themes."
 }
