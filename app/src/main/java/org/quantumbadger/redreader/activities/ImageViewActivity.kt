@@ -5,6 +5,7 @@ import android.content.Intent
 import android.graphics.Matrix
 import android.graphics.PointF
 import android.os.Bundle
+import android.view.Choreographer
 import android.view.GestureDetector
 import android.view.Menu
 import android.view.MenuItem
@@ -83,6 +84,18 @@ class ImageViewActivity : BaseActivity() {
     private var videoPan = PointF(0f, 0f)
     private var videoPanMode = 0
     private val videoLastTouch = PointF()
+
+    /** WebView transform coalescing: motion events only mark dirty; one
+     *  evaluateJavascript per frame sends the latest state. */
+    private var videoTransformDirty = false
+    private var videoFrameScheduled = false
+    private val videoFrameCallback = Choreographer.FrameCallback {
+        videoFrameScheduled = false
+        if (videoTransformDirty) {
+            videoTransformDirty = false
+            applyVideoTransformToWeb()
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -238,11 +251,25 @@ class ImageViewActivity : BaseActivity() {
         )
     }
 
+    /** Double-tap detector for video surfaces (reset transform). */
+    private val videoGestureDetector by lazy {
+        GestureDetector(
+            this,
+            object : GestureDetector.SimpleOnGestureListener() {
+                override fun onDoubleTap(e: MotionEvent): Boolean {
+                    resetVideoTransform()
+                    return true
+                }
+            }
+        )
+    }
+
     /** Feed one touch event to the video pinch/pan detectors. Callers
      *  keep returning false so the surfaces' own handling (controller
      *  taps, native controls) is never consumed. */
     private fun handleVideoTouch(event: MotionEvent) {
         videoScaleDetector.onTouchEvent(event)
+        videoGestureDetector.onTouchEvent(event)
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 videoLastTouch.set(event.x, event.y)
@@ -257,6 +284,16 @@ class ImageViewActivity : BaseActivity() {
                     videoPan.y += dy
                     applyVideoTransform()
                     videoLastTouch.set(event.x, event.y)
+                }
+            }
+            MotionEvent.ACTION_POINTER_UP -> {
+                // Pinch ending with one finger remaining: resume panning
+                // from that finger instead of staying dead until the
+                // next touch down.
+                if (videoPanMode == 2 && event.pointerCount == 2) {
+                    val remaining = if (event.actionIndex == 0) 1 else 0
+                    videoLastTouch.set(event.getX(remaining), event.getY(remaining))
+                    videoPanMode = 1
                 }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> videoPanMode = 0
@@ -581,8 +618,9 @@ class ImageViewActivity : BaseActivity() {
     }
 
     /** Apply the video pinch/pan transform to whichever surface is
-     *  showing: view properties on the native PlayerView, a CSS
-     *  transform on the WebView's <video> element otherwise. */
+     *  showing: view properties on the native PlayerView (immediate),
+     *  or a CSS transform on the WebView's <video> element coalesced
+     *  to one evaluateJavascript per frame (per-event IPC lags). */
     private fun applyVideoTransform() {
         if (playerView.visibility == View.VISIBLE) {
             playerView.scaleX = videoScale
@@ -590,12 +628,28 @@ class ImageViewActivity : BaseActivity() {
             playerView.translationX = videoPan.x
             playerView.translationY = videoPan.y
         } else {
-            webView.evaluateJavascript(
-                "document.getElementById('v') && " +
-                    "(document.getElementById('v').style.transform = " +
-                    "'translate(${videoPan.x}px, ${videoPan.y}px) scale($videoScale)', true)"
-            ) {}
+            videoTransformDirty = true
+            if (!videoFrameScheduled) {
+                videoFrameScheduled = true
+                Choreographer.getInstance().postFrameCallback(videoFrameCallback)
+            }
         }
+    }
+
+    /** Double-tap on video: back to fit with no pan (latch stays set). */
+    private fun resetVideoTransform() {
+        videoScale = 1f
+        videoPan.set(0f, 0f)
+        applyVideoTransform()
+    }
+
+    /** Send the current video transform to the WebView's <video> element. */
+    private fun applyVideoTransformToWeb() {
+        webView.evaluateJavascript(
+            "document.getElementById('v') && " +
+                "(document.getElementById('v').style.transform = " +
+                "'translate(${videoPan.x}px, ${videoPan.y}px) scale($videoScale)', true)"
+        ) {}
     }
 
     /** Stop native playback (page change, pause of the viewer, destroy). */

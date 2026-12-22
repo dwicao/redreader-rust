@@ -1,9 +1,9 @@
 {
-  "version": "1.71-rust44",
-  "versionCode": 212,
-  "tag": "v1.71-rust44",
-  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.71-rust44/RedReaderRust-v1.71-rust44.apk",
+  "version": "1.72-rust45",
+  "versionCode": 213,
+  "tag": "v1.72-rust45",
+  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.72-rust45/RedReaderRust-v1.72-rust45.apk",
   "sha256": "",
   "size": 0,
-  "releaseNotes": "The in-app video player now supports pinch zoom and two-axis pan on both playback paths (native ExoPlayer DASH and WebView HTML5), under the same first-zoom guard as images: pinch-in always works and sets the session latch; before that, pinch-out is floored at fit scale and one-finger drags never shift the video. After the latch, zoom-out reaches 0.5x (image-viewer parity) and pans apply in both axes. Touches are observed without being consumed, so controller taps and native controls keep working; the transform resets on every video page."
+  "releaseNotes": "Video pan responsiveness and double-tap reset. WebView video transforms were sent via evaluateJavascript on every motion event (IPC queueing lag); they are now coalesced to one update per display frame with the latest state. After a pinch, lifting one finger now resumes pan from the remaining finger instead of staying dead until the next touch. Double-tapping the video resets zoom and pan back to fit (verified: media3 PlayerView has no built-in double-tap seek to conflict with); the session zoom latch stays set, and the first-open pan lock is unchanged."
 }
