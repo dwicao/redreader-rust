@@ -88,14 +88,14 @@ object UiHelpers {
         ranges.firstOrNull { offset >= it.first && offset < it.second && it.third.isNotEmpty() }?.third
 
     /**
-     * Whether a horizontal fling may change the viewer page: only in a
-     * multi-page gallery, at natural (or smaller) zoom so pinch/pan is
-     * never stolen while zoomed in, and only after the image has been
-     * zoomed in at least once this viewer session (first-open swipes
-     * are almost always the start of an accidental pinch/pan).
+     * Pan deltas for a one-finger drag: the horizontal component is
+     * dropped until the image has been zoomed in at least once this
+     * viewer session, so a first-open sideways drag never shifts the
+     * image — it belongs to the system gesture-nav back swipe.
+     * Vertical movement always pans.
      */
-    fun viewerSwipeAllowed(hasZoomedOnce: Boolean, scale: Float, gallerySize: Int): Boolean =
-        hasZoomedOnce && gallerySize > 1 && scale <= 1f
+    fun gatedPanDelta(hasZoomedOnce: Boolean, dx: Float, dy: Float): Pair<Float, Float> =
+        if (hasZoomedOnce) Pair(dx, dy) else Pair(0f, dy)
 
     /**
      * Whether the screen must stay on for native video playback:

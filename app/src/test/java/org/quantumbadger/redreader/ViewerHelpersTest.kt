@@ -69,19 +69,15 @@ class ViewerHelpersTest {
     }
 
     @Test
-    fun swipeLockedUntilFirstZoomIn() {
-        // First open (never zoomed): no paging at any scale.
-        assertFalse(UiHelpers.viewerSwipeAllowed(false, 1f, 3))
-        assertFalse(UiHelpers.viewerSwipeAllowed(false, 0.8f, 3))
-        assertFalse(UiHelpers.viewerSwipeAllowed(false, 2f, 3))
-        // After zooming in once: paging at natural/zoomed-out scale.
-        assertTrue(UiHelpers.viewerSwipeAllowed(true, 1f, 3))
-        assertTrue(UiHelpers.viewerSwipeAllowed(true, 0.5f, 3))
-        // While zoomed in it stays pan-only even with the latch set.
-        assertFalse(UiHelpers.viewerSwipeAllowed(true, 1.01f, 3))
-        // Single-page galleries never page.
-        assertFalse(UiHelpers.viewerSwipeAllowed(true, 1f, 1))
-        assertFalse(UiHelpers.viewerSwipeAllowed(true, 1f, 0))
+    fun horizontalPanLockedUntilFirstZoomIn() {
+        // Never zoomed: sideways drags are dropped (they belong to the
+        // gesture-nav back swipe); vertical pans still apply.
+        assertEquals(Pair(0f, 5f), UiHelpers.gatedPanDelta(false, 10f, 5f))
+        assertEquals(Pair(0f, -3f), UiHelpers.gatedPanDelta(false, -7f, -3f))
+        assertEquals(Pair(0f, 0f), UiHelpers.gatedPanDelta(false, 4f, 0f))
+        // After zooming in once: horizontal drags pan normally.
+        assertEquals(Pair(10f, 5f), UiHelpers.gatedPanDelta(true, 10f, 5f))
+        assertEquals(Pair(-7f, -3f), UiHelpers.gatedPanDelta(true, -7f, -3f))
     }
 
     @Test

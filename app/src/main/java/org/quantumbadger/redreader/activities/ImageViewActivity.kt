@@ -67,8 +67,10 @@ class ImageViewActivity : BaseActivity() {
     private var pan = PointF(0f, 0f)
     private var barsVisible = true
 
-    /** Fling paging stays locked until the user zooms in once (pinch or
-     *  double-tap); never reset by page changes within this session. */
+    /** Horizontal pan stays locked until the user zooms in once (pinch
+     *  or double-tap); never reset by page changes within this session.
+     *  Before that, a sideways drag must not shift the image — it is
+     *  the system gesture-nav back swipe. */
     private var hasZoomedOnce = false
 
     /** While a video page is shown, playback state owns the
@@ -167,16 +169,14 @@ class ImageViewActivity : BaseActivity() {
     }
 
     /**
-     * Horizontal fling to change gallery page. Locked until the image
-     * has been zoomed in at least once this session; then engages at
-     * natural zoom and zoomed-out (scale <= 1), while zoomed in it
-     * stays pan-only so pinch/pan gestures are never stolen (buttons
-     * still page there).
+     * Horizontal fling to change gallery page. Engages at natural zoom
+     * and zoomed-out (scale <= 1); while zoomed in it stays pan-only so
+     * pinch/pan gestures are never stolen (buttons still page there).
      */
     private fun handleGalleryFling(
         e1: MotionEvent?, e2: MotionEvent, velocityX: Float, velocityY: Float
     ): Boolean {
-        if (!UiHelpers.viewerSwipeAllowed(hasZoomedOnce, scale, galleryUrls.size)) return false
+        if (galleryUrls.size <= 1 || scale > 1f) return false
         val startX = e1?.x ?: return false
         // Fling classification (distance/angle/velocity) lives in Rust.
         val page = RustCore.call(
@@ -718,8 +718,11 @@ class ImageViewActivity : BaseActivity() {
                 }
                 MotionEvent.ACTION_MOVE -> {
                     if (mode == 1 && event.pointerCount == 1) {
-                        pan.x += event.x - lastTouch.x
-                        pan.y += event.y - lastTouch.y
+                        val (dx, dy) = UiHelpers.gatedPanDelta(
+                            hasZoomedOnce, event.x - lastTouch.x, event.y - lastTouch.y
+                        )
+                        pan.x += dx
+                        pan.y += dy
                         lastTouch.set(event.x, event.y)
                         applyTransform()
                     }
