@@ -256,4 +256,18 @@
         </LinearLayout>
     </LinearLayout>
 
+    <!-- Seek slider pinned to the very bottom edge of the page. -->
+    <SeekBar
+        android:id="@+id/seek_bar"
+        android:layout_width="match_parent"
+        android:layout_height="24dp"
+        android:layout_gravity="bottom"
+        android:contentDescription="Seek video"
+        android:max="100"
+        android:paddingEnd="0dp"
+        android:paddingStart="0dp"
+        android:progress="0"
+        android:progressDrawable="@drawable/bg_infinity_seekbar"
+        android:thumb="@drawable/bg_infinity_seek_thumb" />
+
 </FrameLayout>

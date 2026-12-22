@@ -6,6 +6,8 @@ import android.graphics.Color
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffColorFilter
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.MotionEvent
@@ -15,6 +17,7 @@ import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.ProgressBar
+import android.widget.SeekBar
 import android.widget.TextView
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
@@ -65,6 +68,8 @@ class InfinityActivity : BaseActivity() {
     private var currentPos = 0
     private var muted = false
     private var resumeOnReturn = false
+    private val handler = Handler(Looper.getMainLooper())
+    private var scrubbing = false
 
     private val items = mutableListOf<RustPost>()
     private var afterCursor: String? = null
@@ -237,6 +242,7 @@ class InfinityActivity : BaseActivity() {
         updateKeepScreen()
         post.isRead = true
         Prefs.markPostRead(post.id)
+        startProgressUpdater()
     }
 
     /** Small videos keep their natural pixel size instead of being
@@ -266,6 +272,33 @@ class InfinityActivity : BaseActivity() {
         } else {
             window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
+    }
+
+    /** Keeps the bottom seek slider tracking the attached player. */
+    private val progressUpdater = object : Runnable {
+        override fun run() {
+            val player = exoPlayer
+            val holder = currentHolder()
+            if (player != null && holder != null && !scrubbing) {
+                val duration = player.duration
+                if (duration > 0) {
+                    val maxMs = duration.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                    holder.seekBar.max = maxMs
+                    holder.seekBar.progress =
+                        player.currentPosition.coerceIn(0, duration).toInt()
+                }
+            }
+            handler.postDelayed(this, 250)
+        }
+    }
+
+    private fun startProgressUpdater() {
+        handler.removeCallbacks(progressUpdater)
+        handler.postDelayed(progressUpdater, 250)
+    }
+
+    private fun stopProgressUpdater() {
+        handler.removeCallbacks(progressUpdater)
     }
 
     private val playerListener = object : Player.Listener {
@@ -471,6 +504,7 @@ class InfinityActivity : BaseActivity() {
         super.onPause()
         resumeOnReturn = exoPlayer?.isPlaying == true
         exoPlayer?.pause()
+        stopProgressUpdater()
     }
 
     override fun onResume() {
@@ -483,6 +517,7 @@ class InfinityActivity : BaseActivity() {
             }
             updateKeepScreen()
         }
+        startProgressUpdater()
     }
 
     override fun onDestroy() {
@@ -515,6 +550,7 @@ class InfinityActivity : BaseActivity() {
         val shareButton: ImageButton = itemView.findViewById(R.id.share_button)
         val savePostButton: ImageButton = itemView.findViewById(R.id.save_post_button)
         val saveMediaButton: ImageButton = itemView.findViewById(R.id.save_media_button)
+        val seekBar: SeekBar = itemView.findViewById(R.id.seek_bar)
         val upvoteCount: TextView = itemView.findViewById(R.id.upvote_count)
         private val downvoteCount: TextView = itemView.findViewById(R.id.downvote_count)
         private val commentsCount: TextView = itemView.findViewById(R.id.comments_count)
@@ -600,6 +636,21 @@ class InfinityActivity : BaseActivity() {
             saveMediaButton.setOnClickListener { boundPost?.let { saveMedia(it) } }
             itemView.findViewById<View>(R.id.caption_block)
                 .setOnClickListener { boundPost?.let { openPost(it) } }
+            seekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(
+                    sb: SeekBar, progress: Int, fromUser: Boolean
+                ) {
+                }
+
+                override fun onStartTrackingTouch(sb: SeekBar) {
+                    scrubbing = true
+                }
+
+                override fun onStopTrackingTouch(sb: SeekBar) {
+                    scrubbing = false
+                    exoPlayer?.seekTo(sb.progress.toLong())
+                }
+            })
         }
 
         fun bind(post: RustPost) {
@@ -621,6 +672,8 @@ class InfinityActivity : BaseActivity() {
             burstIcon.scaleY = 1f
             pauseIcon.visibility = View.GONE
             progress.visibility = View.GONE
+            seekBar.max = 100
+            seekBar.progress = 0
             // Theme-compliant rail: chip circles + icon tints follow the
             // device theme so every glyph stays readable over any video.
             val dark = Prefs.isDarkTheme(itemView.context)
