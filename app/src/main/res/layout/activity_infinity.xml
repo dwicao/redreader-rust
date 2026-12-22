@@ -19,7 +19,6 @@
         android:layout_gravity="top|start"
         android:layout_marginStart="8dp"
         android:layout_marginTop="8dp"
-        android:background="@drawable/bg_infinity_top_chip_dark"
         android:contentDescription="Back"
         android:padding="7dp"
         android:src="@drawable/ic_chevron_left" />
@@ -31,7 +30,6 @@
         android:layout_height="36dp"
         android:layout_gravity="top|center_horizontal"
         android:layout_marginTop="8dp"
-        android:background="@drawable/bg_infinity_top_chip_dark"
         android:contentDescription="Change feed"
         android:ellipsize="end"
         android:gravity="center"
@@ -52,7 +50,6 @@
         android:layout_gravity="top|end"
         android:layout_marginEnd="8dp"
         android:layout_marginTop="8dp"
-        android:background="@drawable/bg_infinity_top_chip_dark"
         android:contentDescription="Change sort"
         android:gravity="center"
         android:paddingStart="10dp"

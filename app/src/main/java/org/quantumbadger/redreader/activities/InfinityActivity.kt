@@ -40,7 +40,6 @@ import org.quantumbadger.redreader.RustCore
 import org.quantumbadger.redreader.RustPost
 import org.quantumbadger.redreader.UiHelpers
 import kotlin.math.hypot
-import androidx.core.content.ContextCompat
 
 /**
  * Infinity Mode: fullscreen vertical video feed (TikTok/Shorts style)
@@ -163,6 +162,17 @@ class InfinityActivity : BaseActivity() {
                 .put("limit", Prefs.postCount())
         ).optJSONObject("args") ?: JSONObject()
 
+    /** Serde JSON parse failures (e.g. an HTML error page where JSON was
+     *  expected) mean "nothing usable here", not a user-facing error. */
+    private fun isParseErrorMessage(msg: String?): Boolean {
+        if (msg == null) return false
+        val markers = listOf(
+            "expected value", "EOF", "trailing characters", "key must be",
+            "control character", "expected ident"
+        )
+        return markers.any { msg.contains(it, ignoreCase = true) }
+    }
+
     /** Fetch listing pages until at least 8 videos are collected (or the
      *  listing ends); video density varies wildly per subreddit. */
     private fun loadBatch(first: Boolean) {
@@ -175,25 +185,51 @@ class InfinityActivity : BaseActivity() {
                 val collected = mutableListOf<RustPost>()
                 var cursor = afterCursor
                 var guard = 0
+                var pageError: String? = null
                 while (collected.size < 8 && guard < 4) {
-                    val parsed = RedditApi.fetchListing(
-                        this@InfinityActivity, buildArgs(cursor ?: "", fetchedCount),
-                        fresh = first && guard == 0
-                    )
-                    guard++
-                    val readIds = Prefs.readPostIds()
-                    parsed.posts.forEach { it.isRead = it.id in readIds }
-                    val visible = UiHelpers.visiblePosts(
-                        parsed.posts, Prefs.hideReadPosts(this@InfinityActivity)
-                    )
-                    collected.addAll(visible.filter { UiHelpers.isInfinityVideo(it) })
-                    fetchedCount += parsed.posts.size
-                    cursor = parsed.after.ifEmpty { null }
-                    if (cursor == null) break
+                    try {
+                        val args = buildArgs(cursor ?: "", fetchedCount)
+                        val pagePosts: List<RustPost>
+                        val pageAfter: String
+                        if (feedKind == "combination") {
+                            val (posts, after) = RedditApi.fetchPostListing(
+                                this@InfinityActivity, args,
+                                fresh = first && guard == 0
+                            )
+                            pagePosts = posts
+                            pageAfter = after
+                        } else {
+                            val parsed = RedditApi.fetchListing(
+                                this@InfinityActivity, args,
+                                fresh = first && guard == 0
+                            )
+                            pagePosts = parsed.posts
+                            pageAfter = parsed.after
+                        }
+                        guard++
+                        val readIds = Prefs.readPostIds()
+                        pagePosts.forEach { it.isRead = it.id in readIds }
+                        val visible = UiHelpers.visiblePosts(
+                            pagePosts, Prefs.hideReadPosts(this@InfinityActivity)
+                        )
+                        collected.addAll(visible.filter { UiHelpers.isInfinityVideo(it) })
+                        fetchedCount += pagePosts.size
+                        cursor = pageAfter.ifEmpty { null }
+                        if (cursor == null) break
+                    } catch (e: Exception) {
+                        CrashLog.log(
+                            "InfinityActivity",
+                            "loadBatch page failed feed=$feedKind cursor=$cursor",
+                            e
+                        )
+                        pageError = e.message ?: e.javaClass.simpleName
+                        cursor = null
+                        break
+                    }
                 }
-                collected to cursor
+                Triple(collected, cursor, pageError)
             },
-            ui = { (videos, cursor) ->
+            ui = { (videos, cursor, pageError) ->
                 if (token != loadToken) return@apiCall
                 loadingBatch = false
                 loadingBar.visibility = View.GONE
@@ -209,12 +245,17 @@ class InfinityActivity : BaseActivity() {
                 if (first && items.isNotEmpty()) {
                     recyclerView.post { attachToPosition(0) }
                 }
+                if (pageError != null && items.isEmpty() && !isParseErrorMessage(pageError)) {
+                    UiHelpers.toast(this, "Failed to load videos: $pageError")
+                }
             },
             onError = { e ->
                 if (token != loadToken) return@apiCall
                 loadingBatch = false
                 loadingBar.visibility = View.GONE
-                UiHelpers.toast(this, "Failed to load videos: ${e.message}")
+                if (!isParseErrorMessage(e.message)) {
+                    UiHelpers.toast(this, "Failed to load videos: ${e.message}")
+                }
             }
         )
     }
@@ -393,22 +434,17 @@ class InfinityActivity : BaseActivity() {
         button.colorFilter = themeIconTint()
     }
 
-    /** Top controls (back/feed/sort) follow the device theme like the
-     *  rail: translucent pill backgrounds, tinted icon, themed text. */
+    /** Top controls (back/feed/sort) are plain themed glyphs/text over
+     *  the video with a contrasting text shadow for legibility. */
     private fun applyTopTheme() {
         val dark = Prefs.isDarkTheme(this)
-        val chip = ContextCompat.getDrawable(
-            this,
-            if (dark) R.drawable.bg_infinity_top_chip_dark
-            else R.drawable.bg_infinity_top_chip_light
-        )
-        backButton.background = chip
-        feedButton.background = chip
-        sortButton.background = chip
         backButton.colorFilter = themeIconTint()
         val textColor = if (dark) Color.WHITE else Color.parseColor("#DE000000")
         feedButton.setTextColor(textColor)
         sortButton.setTextColor(textColor)
+        val shadowColor = if (dark) Color.BLACK else Color.WHITE
+        feedButton.setShadowLayer(4f, 0f, 1f, shadowColor)
+        sortButton.setShadowLayer(4f, 0f, 1f, shadowColor)
     }
 
     private fun toggleMute() {

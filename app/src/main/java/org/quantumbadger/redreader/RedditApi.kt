@@ -110,7 +110,10 @@ object RedditApi {
             DiskCache.get(context, url, Prefs.cacheMaxAgeListingMs(context))?.let { return it }
         }
         val body = request(context, "GET", url)
-        DiskCache.put(context, url, body)
+        val trimmed = body.trimStart()
+        if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+            DiskCache.put(context, url, body)
+        }
         return body
     }
 

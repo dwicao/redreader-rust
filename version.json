@@ -1,9 +1,9 @@
 {
-  "version": "1.79-rust52",
-  "versionCode": 220,
-  "tag": "v1.79-rust52",
-  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.79-rust52/RedReaderRust-v1.79-rust52.apk",
+  "version": "1.80-rust53",
+  "versionCode": 221,
+  "tag": "v1.80-rust53",
+  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.80-rust53/RedReaderRust-v1.80-rust53.apk",
   "sha256": "",
   "size": 0,
-  "releaseNotes": "Infinity Mode rail cleanup: the circular chip backgrounds behind the right rail buttons (and the mute button) are removed entirely. Rail icons are now drawn directly over the video in semi-transparent device-theme colors (soft white on dark theme, soft black on light theme); active vote arrows and saved bookmarks keep their full semantic colors. In the feed picker, custom subreddit lists now show only their title instead of the full subreddit list."
+  "releaseNotes": "Infinity Mode fixes: subreddits and custom lists without videos no longer surface a JSON parsing error toast. Combined feeds now fetch per-subreddit (one bad subreddit no longer sinks the whole feed), per-page failures degrade gracefully to partial results or the empty state, and non-JSON bodies are no longer cached. The top controls are now plain text/icons with a contrasting shadow instead of pill backgrounds."
 }
