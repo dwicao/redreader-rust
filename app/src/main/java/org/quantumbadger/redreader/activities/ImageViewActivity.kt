@@ -78,6 +78,12 @@ class ImageViewActivity : BaseActivity() {
     private var videoKeepActive = false
     private var webVideoPlaying = false
 
+    /** Video pinch/pan transform state (reset on every video page). */
+    private var videoScale = 1f
+    private var videoPan = PointF(0f, 0f)
+    private var videoPanMode = 0
+    private val videoLastTouch = PointF()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_image)
@@ -101,6 +107,11 @@ class ImageViewActivity : BaseActivity() {
         // tap-to-show toolbar menu instead. Consume silently so the
         // underlying views do not show their own long-press UI either.
         playerView.setOnLongClickListener { true }
+        // Video pinch/pan, observe-only: controller taps still work.
+        playerView.setOnTouchListener { _, event ->
+            handleVideoTouch(event)
+            false
+        }
         dashUrlExtra = intent.getStringExtra(EXTRA_DASH_URL).orEmpty()
 
         val passedUrls = intent.getStringArrayListExtra(EXTRA_URLS)
@@ -209,6 +220,58 @@ class ImageViewActivity : BaseActivity() {
         }
     }
 
+    /** Pinch detector for video surfaces (observe-only; see handleVideoTouch). */
+    private val videoScaleDetector by lazy {
+        ScaleGestureDetector(
+            this,
+            object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                override fun onScale(detector: ScaleGestureDetector): Boolean {
+                    videoScale = UiHelpers.gatedVideoScale(
+                        hasZoomedOnce, videoScale, detector.scaleFactor
+                    )
+                    if (videoScale > 1f) hasZoomedOnce = true
+                    videoPanMode = 2
+                    applyVideoTransform()
+                    return true
+                }
+            }
+        )
+    }
+
+    /** Feed one touch event to the video pinch/pan detectors. Callers
+     *  keep returning false so the surfaces' own handling (controller
+     *  taps, native controls) is never consumed. */
+    private fun handleVideoTouch(event: MotionEvent) {
+        videoScaleDetector.onTouchEvent(event)
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                videoLastTouch.set(event.x, event.y)
+                videoPanMode = 1
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (videoPanMode == 1 && event.pointerCount == 1) {
+                    val (dx, dy) = UiHelpers.gatedPanDelta(
+                        hasZoomedOnce, event.x - videoLastTouch.x, event.y - videoLastTouch.y
+                    )
+                    videoPan.x += dx
+                    videoPan.y += dy
+                    applyVideoTransform()
+                    videoLastTouch.set(event.x, event.y)
+                }
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> videoPanMode = 0
+        }
+    }
+
+    /** WebView video touch: gallery fling plus pinch/pan transform. */
+    private fun attachVideoWebTouch() {
+        webView.setOnTouchListener { _, event ->
+            webFlingDetector.onTouchEvent(event)
+            handleVideoTouch(event)
+            false
+        }
+    }
+
     private var videoErrorHandled = false
     private var mediaErrorHandled = false
 
@@ -279,6 +342,9 @@ class ImageViewActivity : BaseActivity() {
         videoKeepActive = true
         webVideoPlaying = false
         applyKeepScreenOn()
+        videoScale = 1f
+        videoPan.set(0f, 0f)
+        applyVideoTransform()
         // Reddit-hosted videos carry a DASH manifest: play those with the
         // native player, which muxes the separate audio track itself.
         val dashUrl = if (currentIndex == initialIndex) dashUrlExtra else ""
@@ -294,6 +360,7 @@ class ImageViewActivity : BaseActivity() {
         webView.removeJavascriptInterface("AndroidBridge")
         webView.addJavascriptInterface(VideoBridge(), "AndroidBridge")
         attachWebFling()
+        attachVideoWebTouch()
         webView.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView?, url: String?) {
                 progress.visibility = View.GONE
@@ -463,6 +530,7 @@ class ImageViewActivity : BaseActivity() {
             stopWebView()
             imageView.visibility = View.GONE
             playerView.visibility = View.VISIBLE
+            applyVideoTransform()
             val player = exoPlayer ?: ExoPlayer.Builder(this).build().also { created ->
                 exoPlayer = created
                 created.addListener(playerListener)
@@ -509,6 +577,24 @@ class ImageViewActivity : BaseActivity() {
             window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         } else {
             window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
+
+    /** Apply the video pinch/pan transform to whichever surface is
+     *  showing: view properties on the native PlayerView, a CSS
+     *  transform on the WebView's <video> element otherwise. */
+    private fun applyVideoTransform() {
+        if (playerView.visibility == View.VISIBLE) {
+            playerView.scaleX = videoScale
+            playerView.scaleY = videoScale
+            playerView.translationX = videoPan.x
+            playerView.translationY = videoPan.y
+        } else {
+            webView.evaluateJavascript(
+                "document.getElementById('v') && " +
+                    "(document.getElementById('v').style.transform = " +
+                    "'translate(${videoPan.x}px, ${videoPan.y}px) scale($videoScale)', true)"
+            ) {}
         }
     }
 

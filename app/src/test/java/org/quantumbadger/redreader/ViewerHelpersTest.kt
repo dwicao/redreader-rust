@@ -81,6 +81,21 @@ class ViewerHelpersTest {
     }
 
     @Test
+    fun videoScaleGatedUntilFirstZoomIn() {
+        // Before the latch: pinch-out at fit is a no-op (floor = 1),
+        // pinch-in always works and is what opens the latch.
+        assertEquals(1f, UiHelpers.gatedVideoScale(false, 1f, 0.5f), 0.001f)
+        assertEquals(1f, UiHelpers.gatedVideoScale(false, 1f, 0.99f), 0.001f)
+        assertEquals(1.5f, UiHelpers.gatedVideoScale(false, 1f, 1.5f), 0.001f)
+        assertEquals(8f, UiHelpers.gatedVideoScale(false, 1f, 20f), 0.001f)
+        // After the latch: zoom-out reaches the image viewer's 0.5 floor.
+        assertEquals(0.5f, UiHelpers.gatedVideoScale(true, 1f, 0.4f), 0.001f)
+        assertEquals(0.75f, UiHelpers.gatedVideoScale(true, 1.5f, 0.5f), 0.001f)
+        assertEquals(8f, UiHelpers.gatedVideoScale(true, 4f, 3f), 0.001f)
+        assertEquals(2f, UiHelpers.gatedVideoScale(true, 2f, 1f), 0.001f)
+    }
+
+    @Test
     fun keepScreenOnOnlyWhilePlaying() {
         assertTrue(UiHelpers.videoKeepScreenOn(true, Player.STATE_READY))
         assertTrue(UiHelpers.videoKeepScreenOn(true, Player.STATE_BUFFERING))

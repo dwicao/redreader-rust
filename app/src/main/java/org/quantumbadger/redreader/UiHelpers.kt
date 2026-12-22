@@ -98,6 +98,18 @@ object UiHelpers {
         if (hasZoomedOnce) Pair(dx, dy) else Pair(0f, 0f)
 
     /**
+     * Scale after a pinch step on video: before the first zoom-in the
+     * floor is the fit scale (pinch-out at fit is a no-op); once the
+     * session latch is set the floor drops to the image viewer's 0.5.
+     * Ceiling is 8x either way. Pinch-in is never blocked — it is what
+     * opens the latch.
+     */
+    fun gatedVideoScale(hasZoomedOnce: Boolean, currentScale: Float, factor: Float): Float {
+        val minScale = if (hasZoomedOnce) 0.5f else 1f
+        return (currentScale * factor).coerceIn(minScale, 8f)
+    }
+
+    /**
      * Whether the screen must stay on for native video playback:
      * while play-when-ready is engaged and the player is buffering or
      * ready (buffering included so a stall cannot sleep the screen
