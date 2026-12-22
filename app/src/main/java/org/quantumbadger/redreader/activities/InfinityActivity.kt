@@ -24,6 +24,7 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -52,6 +53,7 @@ import androidx.core.content.ContextCompat
  * the Shorts/TikTok layout: actions over the picture's right edge,
  * title/author/subreddit along the bottom.
  */
+@OptIn(UnstableApi::class)
 class InfinityActivity : BaseActivity() {
 
     private lateinit var recyclerView: RecyclerView
@@ -74,6 +76,7 @@ class InfinityActivity : BaseActivity() {
     private var scrubbing = false
 
     private val items = mutableListOf<RustPost>()
+    private val mediaItems = mutableListOf<MediaItem>()
     private var afterCursor: String? = null
     private var fetchedCount = 0
     private var loadingBatch = false
@@ -138,6 +141,8 @@ class InfinityActivity : BaseActivity() {
 
         exoPlayer = ExoPlayer.Builder(this).build().also { player ->
             player.repeatMode = Player.REPEAT_MODE_ONE
+            player.preloadConfiguration =
+                ExoPlayer.PreloadConfiguration(10_000_000L)
             player.addListener(playerListener)
         }
         loadBatch(first = true)
@@ -233,28 +238,41 @@ class InfinityActivity : BaseActivity() {
         currentPlayerView = holder.playerView
         currentPos = pos
         val post = items[pos]
-        val mediaItem = if (post.mediaDashUrl.isNotEmpty()) {
-            MediaItem.Builder().setUri(post.mediaDashUrl)
-                .setMimeType(MimeTypes.APPLICATION_MPD).build()
-        } else {
-            MediaItem.Builder().setUri(post.mediaVideoUrl.ifEmpty { post.findUrl }).build()
-        }
         holder.playerView.layoutParams = FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT,
             Gravity.CENTER
         )
         holder.playerView.player = player
-        player.setMediaItem(mediaItem)
+        ensureQueue(player)
+        if (player.currentMediaItemIndex != pos) player.seekTo(pos, 0L)
         player.volume = if (muted) 0f else 1f
         player.playWhenReady = true
-        player.prepare()
+        if (player.playbackState == Player.STATE_IDLE) player.prepare()
         holder.progress.visibility = View.VISIBLE
         holder.pauseIcon.visibility = View.GONE
         updateKeepScreen()
         post.isRead = true
         Prefs.markPostRead(post.id)
         startProgressUpdater()
+    }
+
+    private fun mediaItemFor(post: RustPost): MediaItem =
+        if (post.mediaDashUrl.isNotEmpty()) {
+            MediaItem.Builder().setUri(post.mediaDashUrl)
+                .setMimeType(MimeTypes.APPLICATION_MPD).build()
+        } else {
+            MediaItem.Builder().setUri(post.mediaVideoUrl.ifEmpty { post.findUrl }).build()
+        }
+
+    /** Mirrors every loaded post into the player's playlist. Appending
+     *  via addMediaItems leaves ongoing playback untouched, and the
+     *  playlist preload buffers the next item while the current plays. */
+    private fun ensureQueue(player: ExoPlayer) {
+        if (mediaItems.size >= items.size) return
+        val newItems = (mediaItems.size until items.size).map { mediaItemFor(items[it]) }
+        mediaItems.addAll(newItems)
+        player.addMediaItems(newItems)
     }
 
     /** Small videos keep their natural pixel size instead of being
@@ -553,6 +571,7 @@ class InfinityActivity : BaseActivity() {
     private fun resetFeed() {
         loadToken++
         items.clear()
+        mediaItems.clear()
         afterCursor = null
         fetchedCount = 0
         loadingBatch = false
