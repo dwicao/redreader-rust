@@ -24,6 +24,20 @@
         android:padding="8dp"
         android:src="@drawable/ic_chevron_left" />
 
+    <!-- Persistent mute toggle: remembers state across videos/restarts. -->
+    <ImageButton
+        android:id="@+id/mute_button"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:layout_gravity="bottom|end"
+        android:layout_marginEnd="16dp"
+        android:layout_marginBottom="20dp"
+        android:background="@drawable/bg_rail_chip_dark"
+        android:foreground="?attr/selectableItemBackgroundBorderless"
+        android:contentDescription="Mute or unmute"
+        android:padding="12dp"
+        android:src="@drawable/ic_volume_up_white_24dp" />
+
     <ProgressBar
         android:id="@+id/loading"
         android:layout_width="wrap_content"

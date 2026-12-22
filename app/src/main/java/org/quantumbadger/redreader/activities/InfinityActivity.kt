@@ -2,8 +2,10 @@ package org.quantumbadger.redreader.activities
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Color
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
 import android.os.Bundle
-import android.view.GestureDetector
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
@@ -25,12 +27,15 @@ import org.json.JSONObject
 import org.quantumbadger.redreader.AccountManager
 import org.quantumbadger.redreader.BaseActivity
 import org.quantumbadger.redreader.CrashLog
+import org.quantumbadger.redreader.MediaSaver
 import org.quantumbadger.redreader.Prefs
 import org.quantumbadger.redreader.R
 import org.quantumbadger.redreader.RedditApi
 import org.quantumbadger.redreader.RustCore
 import org.quantumbadger.redreader.RustPost
 import org.quantumbadger.redreader.UiHelpers
+import kotlin.math.hypot
+import androidx.core.content.ContextCompat
 
 /**
  * Infinity Mode: fullscreen vertical video feed (TikTok/Shorts style)
@@ -49,11 +54,14 @@ class InfinityActivity : BaseActivity() {
     private lateinit var loadingBar: ProgressBar
     private lateinit var emptyText: TextView
     private lateinit var backButton: ImageButton
+    private lateinit var muteButton: ImageButton
     private val adapter = VideoAdapter()
 
     private var exoPlayer: ExoPlayer? = null
     private var currentPlayerView: PlayerView? = null
     private var currentPos = 0
+    private var muted = false
+    private var resumeOnReturn = false
 
     private val items = mutableListOf<RustPost>()
     private var afterCursor: String? = null
@@ -63,6 +71,10 @@ class InfinityActivity : BaseActivity() {
 
     private data class VoteUi(val likes: String, val score: Long)
     private val voteState = mutableMapOf<String, VoteUi>()
+    private val savedState = mutableMapOf<String, Boolean>()
+    private val localSavedNames: Set<String> by lazy {
+        Prefs.localSavedPosts().map { it.name }.toSet()
+    }
 
     private var feedKind: String = "frontpage"
     private var feedSubreddit: String = ""
@@ -86,6 +98,11 @@ class InfinityActivity : BaseActivity() {
         emptyText = findViewById(R.id.empty_text)
         backButton = findViewById(R.id.back_button)
         backButton.setOnClickListener { finish() }
+        muted = Prefs.infinityMuted(this)
+        muteButton = findViewById(R.id.mute_button)
+        applyRailTheme(muteButton)
+        updateMuteIcon()
+        muteButton.setOnClickListener { toggleMute() }
 
         layoutManager = LinearLayoutManager(this, LinearLayoutManager.VERTICAL, false)
         recyclerView.layoutManager = layoutManager
@@ -199,7 +216,7 @@ class InfinityActivity : BaseActivity() {
         }
         holder.playerView.player = player
         player.setMediaItem(mediaItem)
-        player.volume = 1f
+        player.volume = if (muted) 0f else 1f
         player.playWhenReady = true
         player.prepare()
         holder.progress.visibility = View.VISIBLE
@@ -243,16 +260,52 @@ class InfinityActivity : BaseActivity() {
     private fun voteStateFor(post: RustPost): VoteUi =
         voteState.getOrPut(post.name) { VoteUi(post.likes, post.score) }
 
+    private fun railChipRes(): Int =
+        if (Prefs.isDarkTheme(this)) R.drawable.bg_rail_chip_dark
+        else R.drawable.bg_rail_chip_light
+
+    /** White-fill vector icons need no tint on dark theme; on light theme
+     *  they get a near-black tint (their chips are near-white there). */
+    private fun themeIconTint(): PorterDuffColorFilter? =
+        if (Prefs.isDarkTheme(this)) null
+        else PorterDuffColorFilter(Color.parseColor("#DE000000"), PorterDuff.Mode.SRC_IN)
+
+    private fun applyRailTheme(button: ImageButton) {
+        button.background = ContextCompat.getDrawable(this, railChipRes())
+        button.colorFilter = themeIconTint()
+    }
+
+    private fun toggleMute() {
+        muted = !muted
+        Prefs.setInfinityMuted(this, muted)
+        exoPlayer?.volume = if (muted) 0f else 1f
+        updateMuteIcon()
+    }
+
+    private fun updateMuteIcon() {
+        muteButton.setImageResource(
+            if (muted) R.drawable.ic_volume_off_white_24dp
+            else R.drawable.ic_volume_up_white_24dp
+        )
+    }
+
     private fun applyVoteUi(holder: VideoHolder) {
         val post = holder.boundPost ?: return
         val state = voteStateFor(post)
+        val dark = Prefs.isDarkTheme(this)
         holder.upvoteButton.setImageResource(
-            if (state.likes == "up") R.drawable.arrow_up_bold_orangered
-            else R.drawable.arrow_up_bold_light
+            when {
+                state.likes == "up" -> R.drawable.arrow_up_bold_orangered
+                dark -> R.drawable.arrow_up_bold_dark
+                else -> R.drawable.arrow_up_bold_light
+            }
         )
         holder.downvoteButton.setImageResource(
-            if (state.likes == "down") R.drawable.arrow_down_bold_periwinkle
-            else R.drawable.arrow_down_bold_light
+            when {
+                state.likes == "down" -> R.drawable.arrow_down_bold_periwinkle
+                dark -> R.drawable.arrow_down_bold_dark
+                else -> R.drawable.arrow_down_bold_light
+            }
         )
         holder.upvoteCount.text = UiHelpers.scoreText(state.score)
     }
@@ -302,6 +355,60 @@ class InfinityActivity : BaseActivity() {
         UiHelpers.shareText(this, url)
     }
 
+    private fun savedStateFor(post: RustPost): Boolean =
+        savedState.getOrPut(post.name) { post.saved || post.name in localSavedNames }
+
+    private fun applySaveUi(holder: VideoHolder) {
+        val post = holder.boundPost ?: return
+        val saved = savedStateFor(post)
+        holder.savePostButton.setImageResource(
+            if (saved) R.drawable.ic_bookmark_filled else R.drawable.ic_bookmark_outline
+        )
+        holder.savePostButton.colorFilter =
+            if (saved) PorterDuffColorFilter(Color.parseColor("#FF4500"), PorterDuff.Mode.SRC_IN)
+            else themeIconTint()
+    }
+
+    /** Mirrors ListingActivity.toggleSave: local save always, Reddit save
+     *  only when logged in. */
+    private fun toggleSavePost(post: RustPost) {
+        val nowSaved = !savedStateFor(post)
+        savedState[post.name] = nowSaved
+        Prefs.setLocalSavedPost(post, nowSaved)
+        currentHolder()?.let { if (it.boundPost?.name == post.name) applySaveUi(it) }
+        if (AccountManager.isLoggedIn()) {
+            apiCall(
+                block = { RedditApi.save(this, post.name, !nowSaved); Unit },
+                ui = { UiHelpers.toast(this, if (nowSaved) "Saved" else "Unsaved") },
+                onError = { e -> UiHelpers.toast(this, e.message ?: "Save failed") }
+            )
+        } else {
+            UiHelpers.toast(
+                this,
+                if (nowSaved) "Saved locally" else "Removed from local saves"
+            )
+        }
+    }
+
+    private fun saveMedia(post: RustPost) {
+        val url = post.mediaVideoUrl.ifEmpty { post.findUrl }
+        if (url.isEmpty()) {
+            UiHelpers.toast(this, "No media to save")
+            return
+        }
+        UiHelpers.toast(this, "Saving media…")
+        apiCall(
+            block = { MediaSaver.saveFromUrl(this, url) },
+            ui = { ok ->
+                UiHelpers.toast(
+                    this,
+                    if (ok) "Saved to gallery (RedReader)" else "Save failed"
+                )
+            },
+            onError = { e -> UiHelpers.toast(this, e.message ?: "Save failed") }
+        )
+    }
+
     private fun togglePlay() {
         val player = exoPlayer ?: return
         if (player.isPlaying) {
@@ -322,7 +429,20 @@ class InfinityActivity : BaseActivity() {
 
     override fun onPause() {
         super.onPause()
+        resumeOnReturn = exoPlayer?.isPlaying == true
         exoPlayer?.pause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (resumeOnReturn) {
+            resumeOnReturn = false
+            exoPlayer?.let { player ->
+                player.playWhenReady = true
+                player.play()
+            }
+            updateKeepScreen()
+        }
     }
 
     override fun onDestroy() {
@@ -351,6 +471,10 @@ class InfinityActivity : BaseActivity() {
         val pauseIcon: ImageView = itemView.findViewById(R.id.pause_icon)
         val upvoteButton: ImageButton = itemView.findViewById(R.id.upvote_button)
         val downvoteButton: ImageButton = itemView.findViewById(R.id.downvote_button)
+        val commentsButton: ImageButton = itemView.findViewById(R.id.comments_button)
+        val shareButton: ImageButton = itemView.findViewById(R.id.share_button)
+        val savePostButton: ImageButton = itemView.findViewById(R.id.save_post_button)
+        val saveMediaButton: ImageButton = itemView.findViewById(R.id.save_media_button)
         val upvoteCount: TextView = itemView.findViewById(R.id.upvote_count)
         private val downvoteCount: TextView = itemView.findViewById(R.id.downvote_count)
         private val commentsCount: TextView = itemView.findViewById(R.id.comments_count)
@@ -362,32 +486,78 @@ class InfinityActivity : BaseActivity() {
 
         var boundPost: RustPost? = null
 
-        private val tapDetector = GestureDetector(
-            itemView.context,
-            object : GestureDetector.SimpleOnGestureListener() {
-                override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
-                    this@InfinityActivity.togglePlay()
-                    return true
-                }
-
-                override fun onDoubleTap(e: MotionEvent): Boolean {
-                    this@InfinityActivity.doubleTapUpvote(this@VideoHolder)
-                    return true
-                }
-            }
-        )
-
         init {
-            itemView.findViewById<View>(R.id.touch_layer).setOnTouchListener { _, event ->
-                tapDetector.onTouchEvent(event)
-                false
+            // Manual tap detection: GestureDetector's delayed single-tap
+            // confirmation proved unreliable through RecyclerView dispatch
+            // (listener returning false + scroll interception). A tap is a
+            // quick press within touch slop; single tap toggles play after
+            // a short confirmation delay, a second tap in that window is a
+            // double-tap (upvote burst). Movement beyond slop is handed
+            // back to the RecyclerView so paging still works, and DOWN is
+            // consumed so the stream is not stolen mid-tap.
+            val touchLayer = itemView.findViewById<View>(R.id.touch_layer)
+            var downTime = 0L
+            var downX = 0f
+            var downY = 0f
+            var lastTapUpTime = 0L
+            var pendingSingle: Runnable? = null
+            touchLayer.setOnTouchListener { v, event ->
+                val slopPx = 24f * v.resources.displayMetrics.density
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        downTime = event.eventTime
+                        downX = event.x
+                        downY = event.y
+                        true
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        if (hypot(event.x - downX, event.y - downY) > slopPx) {
+                            pendingSingle?.let { v.removeCallbacks(it) }
+                            pendingSingle = null
+                            false
+                        } else {
+                            true
+                        }
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        val isTap = event.eventTime - downTime <= 300 &&
+                            hypot(event.x - downX, event.y - downY) <= slopPx
+                        if (!isTap) {
+                            false
+                        } else {
+                            val now = event.eventTime
+                            if (now - lastTapUpTime <= 300) {
+                                pendingSingle?.let { v.removeCallbacks(it) }
+                                pendingSingle = null
+                                lastTapUpTime = 0L
+                                this@InfinityActivity.doubleTapUpvote(this@VideoHolder)
+                            } else {
+                                lastTapUpTime = now
+                                val confirm = Runnable {
+                                    this@InfinityActivity.togglePlay()
+                                    lastTapUpTime = 0L
+                                }
+                                pendingSingle = confirm
+                                v.postDelayed(confirm, 280)
+                            }
+                            true
+                        }
+                    }
+                    MotionEvent.ACTION_CANCEL -> {
+                        pendingSingle?.let { v.removeCallbacks(it) }
+                        pendingSingle = null
+                        lastTapUpTime = 0L
+                        false
+                    }
+                    else -> false
+                }
             }
             upvoteButton.setOnClickListener { boundPost?.let { vote(it, 1) } }
             downvoteButton.setOnClickListener { boundPost?.let { vote(it, -1) } }
-            itemView.findViewById<View>(R.id.comments_button)
-                .setOnClickListener { boundPost?.let { openPost(it) } }
-            itemView.findViewById<View>(R.id.share_button)
-                .setOnClickListener { boundPost?.let { sharePost(it) } }
+            commentsButton.setOnClickListener { boundPost?.let { openPost(it) } }
+            shareButton.setOnClickListener { boundPost?.let { sharePost(it) } }
+            savePostButton.setOnClickListener { boundPost?.let { toggleSavePost(it) } }
+            saveMediaButton.setOnClickListener { boundPost?.let { saveMedia(it) } }
             itemView.findViewById<View>(R.id.caption_block)
                 .setOnClickListener { boundPost?.let { openPost(it) } }
         }
@@ -411,6 +581,25 @@ class InfinityActivity : BaseActivity() {
             burstIcon.scaleY = 1f
             pauseIcon.visibility = View.GONE
             progress.visibility = View.GONE
+            // Theme-compliant rail: chip circles + icon tints follow the
+            // device theme so every glyph stays readable over any video.
+            val dark = Prefs.isDarkTheme(itemView.context)
+            val chip = ContextCompat.getDrawable(itemView.context, railChipRes())
+            upvoteButton.background = chip
+            downvoteButton.background = chip
+            commentsButton.background = chip
+            shareButton.background = chip
+            savePostButton.background = chip
+            saveMediaButton.background = chip
+            val tint = themeIconTint()
+            commentsButton.colorFilter = tint
+            shareButton.colorFilter = tint
+            saveMediaButton.colorFilter = tint
+            pauseIcon.colorFilter = PorterDuffColorFilter(
+                if (dark) Color.WHITE else Color.parseColor("#DE000000"),
+                PorterDuff.Mode.SRC_IN
+            )
+            applySaveUi(this)
             applyVoteUi(this)
         }
 

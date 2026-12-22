@@ -26,12 +26,6 @@
 
     <View
         android:layout_width="match_parent"
-        android:layout_height="96dp"
-        android:layout_gravity="top"
-        android:background="@drawable/bg_scrim_top" />
-
-    <View
-        android:layout_width="match_parent"
         android:layout_height="180dp"
         android:layout_gravity="bottom"
         android:background="@drawable/bg_scrim_bottom" />
@@ -134,7 +128,8 @@
                 android:id="@+id/upvote_button"
                 android:layout_width="48dp"
                 android:layout_height="48dp"
-                android:background="?attr/selectableItemBackgroundBorderless"
+                android:background="@drawable/bg_rail_chip_dark"
+                android:foreground="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="Upvote"
                 android:src="@drawable/arrow_up_bold_light" />
 
@@ -142,6 +137,10 @@
                 android:id="@+id/upvote_count"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:shadowColor="#80000000"
+                android:shadowDx="1"
+                android:shadowDy="1"
+                android:shadowRadius="3"
                 android:textColor="#FFFFFF"
                 android:textSize="12sp"
                 android:textStyle="bold" />
@@ -158,7 +157,8 @@
                 android:id="@+id/downvote_button"
                 android:layout_width="48dp"
                 android:layout_height="48dp"
-                android:background="?attr/selectableItemBackgroundBorderless"
+                android:background="@drawable/bg_rail_chip_dark"
+                android:foreground="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="Downvote"
                 android:src="@drawable/arrow_down_bold_light" />
 
@@ -182,7 +182,8 @@
                 android:id="@+id/comments_button"
                 android:layout_width="48dp"
                 android:layout_height="48dp"
-                android:background="?attr/selectableItemBackgroundBorderless"
+                android:background="@drawable/bg_rail_chip_dark"
+                android:foreground="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="Comments"
                 android:padding="10dp"
                 android:src="@drawable/ic_comment" />
@@ -191,6 +192,10 @@
                 android:id="@+id/comments_count"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:shadowColor="#80000000"
+                android:shadowDx="1"
+                android:shadowDy="1"
+                android:shadowRadius="3"
                 android:textColor="#FFFFFF"
                 android:textSize="12sp"
                 android:textStyle="bold" />
@@ -207,10 +212,47 @@
                 android:id="@+id/share_button"
                 android:layout_width="48dp"
                 android:layout_height="48dp"
-                android:background="?attr/selectableItemBackgroundBorderless"
+                android:background="@drawable/bg_rail_chip_dark"
+                android:foreground="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="Share"
                 android:padding="10dp"
                 android:src="@android:drawable/ic_menu_share" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:gravity="center_horizontal"
+            android:orientation="vertical">
+
+            <ImageButton
+                android:id="@+id/save_post_button"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="@drawable/bg_rail_chip_dark"
+                android:foreground="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="Save post"
+                android:padding="10dp"
+                android:src="@drawable/ic_bookmark_outline" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:gravity="center_horizontal"
+            android:orientation="vertical">
+
+            <ImageButton
+                android:id="@+id/save_media_button"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="@drawable/bg_rail_chip_dark"
+                android:foreground="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="Save media"
+                android:padding="10dp"
+                android:src="@drawable/download" />
         </LinearLayout>
     </LinearLayout>
 

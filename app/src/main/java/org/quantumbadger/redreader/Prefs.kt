@@ -377,6 +377,16 @@ object Prefs {
         ).apply()
     }
 
+    /** Infinity Mode: remembered mute state across videos and restarts. */
+    fun infinityMuted(context: Context): Boolean =
+        prefs.getBoolean(context.getString(R.string.pref_infinity_muted_key), false)
+
+    fun setInfinityMuted(context: Context, muted: Boolean) {
+        prefs.edit().putBoolean(
+            context.getString(R.string.pref_infinity_muted_key), muted
+        ).apply()
+    }
+
     fun markPostsAsRead(context: Context): Boolean =
         prefs.getBoolean(context.getString(R.string.pref_behaviour_mark_posts_as_read_key), true)
 
