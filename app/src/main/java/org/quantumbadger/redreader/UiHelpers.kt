@@ -88,14 +88,14 @@ object UiHelpers {
         ranges.firstOrNull { offset >= it.first && offset < it.second && it.third.isNotEmpty() }?.third
 
     /**
-     * Pan deltas for a one-finger drag: the horizontal component is
-     * dropped until the image has been zoomed in at least once this
-     * viewer session, so a first-open sideways drag never shifts the
-     * image — it belongs to the system gesture-nav back swipe.
-     * Vertical movement always pans.
+     * Pan deltas for a one-finger drag: both components are dropped
+     * until the image has been zoomed in at least once this viewer
+     * session, so a first-open drag never shifts the image — it
+     * belongs to the system gesture navigation (edge back swipe
+     * horizontally, and no accidental shifting vertically either).
      */
     fun gatedPanDelta(hasZoomedOnce: Boolean, dx: Float, dy: Float): Pair<Float, Float> =
-        if (hasZoomedOnce) Pair(dx, dy) else Pair(0f, dy)
+        if (hasZoomedOnce) Pair(dx, dy) else Pair(0f, 0f)
 
     /**
      * Whether the screen must stay on for native video playback:

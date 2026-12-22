@@ -309,6 +309,7 @@
 		<item name="colorAccent">#99DDDD</item>
 		<item name="rrActionBarCol">#555555</item>
 		<item name="android:windowBackground">@color/settingsWindowBackground</item>
+		<item name="alertDialogTheme">@style/RR.Dark.Dialog.Alert</item>
 
 		<item name="rrActionBarPopupThemeStyle">@style/RR.PopupTheme.Dark</item>
 		<item name="android:actionBarPopupTheme">@style/RR.PopupTheme.Dark</item>
@@ -329,6 +330,7 @@
 		<item name="colorAccent">#007070</item>
 		<item name="rrActionBarCol">#555555</item>
 		<item name="android:windowBackground">@color/lightWindowBackground</item>
+		<item name="alertDialogTheme">@style/RR.Light.Dialog.Alert</item>
 
 		<item name="rrActionBarPopupThemeStyle">@style/RR.PopupTheme.Light</item>
 		<item name="android:actionBarPopupTheme">@style/RR.PopupTheme.Light</item>
@@ -385,7 +387,7 @@
         <item name="rrListItemBackgroundHighlightCol">#DDDDDD</item>
         <item name="rrListBackgroundCol">#F5F5F5</item>
 
-		<item name="alertDialogTheme">@style/RR.Dark.Dialog.Alert</item>
+		<item name="alertDialogTheme">@style/RR.Light.Dialog.Alert</item>
         <item name="materialAlertDialogTheme">@style/RR.MaterialOverlay.Dialog.Alert</item>
 		<item name="rrActionBarPopupThemeStyle">@style/RR.PopupTheme.Light</item>
 		<item name="android:actionBarPopupTheme">@style/RR.PopupTheme.Light</item>

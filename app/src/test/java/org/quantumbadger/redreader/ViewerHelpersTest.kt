@@ -69,13 +69,13 @@ class ViewerHelpersTest {
     }
 
     @Test
-    fun horizontalPanLockedUntilFirstZoomIn() {
-        // Never zoomed: sideways drags are dropped (they belong to the
-        // gesture-nav back swipe); vertical pans still apply.
-        assertEquals(Pair(0f, 5f), UiHelpers.gatedPanDelta(false, 10f, 5f))
-        assertEquals(Pair(0f, -3f), UiHelpers.gatedPanDelta(false, -7f, -3f))
-        assertEquals(Pair(0f, 0f), UiHelpers.gatedPanDelta(false, 4f, 0f))
-        // After zooming in once: horizontal drags pan normally.
+    fun panLockedUntilFirstZoomIn() {
+        // Never zoomed: drags in both axes are dropped — the image
+        // must not shift at all on first open (gesture-nav territory).
+        assertEquals(Pair(0f, 0f), UiHelpers.gatedPanDelta(false, 10f, 5f))
+        assertEquals(Pair(0f, 0f), UiHelpers.gatedPanDelta(false, -7f, -3f))
+        assertEquals(Pair(0f, 0f), UiHelpers.gatedPanDelta(false, 0f, 9f))
+        // After zooming in once: pans apply normally in both axes.
         assertEquals(Pair(10f, 5f), UiHelpers.gatedPanDelta(true, 10f, 5f))
         assertEquals(Pair(-7f, -3f), UiHelpers.gatedPanDelta(true, -7f, -3f))
     }

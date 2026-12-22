@@ -1,9 +1,9 @@
 {
-  "version": "1.69-rust42",
-  "versionCode": 210,
-  "tag": "v1.69-rust42",
-  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.69-rust42/RedReaderRust-v1.69-rust42.apk",
+  "version": "1.70-rust43",
+  "versionCode": 211,
+  "tag": "v1.70-rust43",
+  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.70-rust43/RedReaderRust-v1.70-rust43.apk",
   "sha256": "",
   "size": 0,
-  "releaseNotes": "Media viewer fixes. (1) Videos no longer let the screen fall asleep mid-playback: while a video is playing (including buffering) the viewer holds FLAG_KEEP_SCREEN_ON on both playback paths (native ExoPlayer DASH and WebView HTML5, via play/pause/ended bridge events); pausing, ending, or paging away to an image releases it, and image pages fall back to the global keep-screen-awake preference. (2) Horizontal image dragging is locked on first open: until the image has been zoomed in at least once this session, sideways drags never shift the image (they belong to the system gesture-nav back swipe from the screen edge); vertical pan, gallery fling paging and the prev/next buttons are unchanged."
+  "releaseNotes": "Two fixes. (1) Vertical pan joins horizontal pan under the first-open lock in the media viewer: until the image has been zoomed in at least once this session, one-finger drags in either axis never shift the image. (2) Dialogs now follow the theme: the light theme pointed alertDialogTheme at the dark dialog style (RR.Light.Dialog.Alert existed but was never referenced), so Go to subreddit, About, Downloading update and every other AlertDialog rendered dark-on-light; light themes now use the light dialog style, and the Settings themes gained matching explicit dialog themes. Popup menus already followed the theme via the popup helper and were left unchanged."
 }

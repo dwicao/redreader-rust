@@ -67,10 +67,10 @@ class ImageViewActivity : BaseActivity() {
     private var pan = PointF(0f, 0f)
     private var barsVisible = true
 
-    /** Horizontal pan stays locked until the user zooms in once (pinch
-     *  or double-tap); never reset by page changes within this session.
-     *  Before that, a sideways drag must not shift the image — it is
-     *  the system gesture-nav back swipe. */
+    /** One-finger pan (both axes) stays locked until the user zooms in
+     *  once (pinch or double-tap); never reset by page changes within
+     *  this session. Before that, a drag must not shift the image at
+     *  all — it is gesture-navigation territory. */
     private var hasZoomedOnce = false
 
     /** While a video page is shown, playback state owns the
