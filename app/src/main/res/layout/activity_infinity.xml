@@ -24,6 +24,24 @@
         android:padding="8dp"
         android:src="@drawable/ic_chevron_left" />
 
+    <!-- Current-sort chip: tap to change the feed sort without leaving. -->
+    <TextView
+        android:id="@+id/sort_button"
+        android:layout_width="wrap_content"
+        android:layout_height="44dp"
+        android:layout_gravity="top|end"
+        android:layout_marginEnd="8dp"
+        android:layout_marginTop="8dp"
+        android:background="@drawable/bg_viewer_chip"
+        android:contentDescription="Change sort"
+        android:gravity="center"
+        android:paddingStart="12dp"
+        android:paddingEnd="12dp"
+        android:text="Hot"
+        android:textColor="#FFFFFF"
+        android:textSize="14sp"
+        android:textStyle="bold" />
+
     <!-- Persistent mute toggle: remembers state across videos/restarts. -->
     <ImageButton
         android:id="@+id/mute_button"

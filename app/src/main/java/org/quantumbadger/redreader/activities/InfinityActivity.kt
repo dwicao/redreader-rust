@@ -61,6 +61,7 @@ class InfinityActivity : BaseActivity() {
     private lateinit var emptyText: TextView
     private lateinit var backButton: ImageButton
     private lateinit var muteButton: ImageButton
+    private lateinit var sortButton: TextView
     private val adapter = VideoAdapter()
 
     private var exoPlayer: ExoPlayer? = null
@@ -75,6 +76,7 @@ class InfinityActivity : BaseActivity() {
     private var afterCursor: String? = null
     private var fetchedCount = 0
     private var loadingBatch = false
+    private var loadToken = 0
     private var exhausted = false
 
     private data class VoteUi(val likes: String, val score: Long)
@@ -111,6 +113,9 @@ class InfinityActivity : BaseActivity() {
         applyRailTheme(muteButton)
         updateMuteIcon()
         muteButton.setOnClickListener { toggleMute() }
+        sortButton = findViewById(R.id.sort_button)
+        updateSortLabel()
+        sortButton.setOnClickListener { showSortDialog() }
 
         layoutManager = LinearLayoutManager(this, LinearLayoutManager.VERTICAL, false)
         recyclerView.layoutManager = layoutManager
@@ -151,6 +156,7 @@ class InfinityActivity : BaseActivity() {
      *  listing ends); video density varies wildly per subreddit. */
     private fun loadBatch(first: Boolean) {
         if (loadingBatch || exhausted) return
+        val token = ++loadToken
         loadingBatch = true
         loadingBar.visibility = View.VISIBLE
         apiCall(
@@ -177,6 +183,7 @@ class InfinityActivity : BaseActivity() {
                 collected to cursor
             },
             ui = { (videos, cursor) ->
+                if (token != loadToken) return@apiCall
                 loadingBatch = false
                 loadingBar.visibility = View.GONE
                 afterCursor = cursor
@@ -193,6 +200,7 @@ class InfinityActivity : BaseActivity() {
                 }
             },
             onError = { e ->
+                if (token != loadToken) return@apiCall
                 loadingBatch = false
                 loadingBar.visibility = View.GONE
                 UiHelpers.toast(this, "Failed to load videos: ${e.message}")
@@ -480,6 +488,84 @@ class InfinityActivity : BaseActivity() {
             },
             onError = { e -> UiHelpers.toast(this, e.message ?: "Save failed") }
         )
+    }
+
+    private fun sortLabelFor(sortValue: String, tf: String): String = when (sortValue) {
+        "best" -> getString(R.string.sort_posts_best)
+        "hot" -> getString(R.string.sort_posts_hot)
+        "new" -> getString(R.string.sort_posts_new)
+        "rising" -> getString(R.string.sort_posts_rising)
+        "controversial" -> getString(R.string.sort_posts_controversial)
+        "top" -> when (tf) {
+            "hour" -> getString(R.string.sort_posts_top_hour)
+            "day" -> getString(R.string.sort_posts_top_today)
+            "week" -> getString(R.string.sort_posts_top_week)
+            "month" -> getString(R.string.sort_posts_top_month)
+            "year" -> getString(R.string.sort_posts_top_year)
+            "all" -> getString(R.string.sort_posts_top_all)
+            else -> getString(R.string.sort_posts_top)
+        }
+        else -> sortValue.replaceFirstChar { it.uppercase() }
+    }
+
+    private fun updateSortLabel() {
+        sortButton.text = sortLabelFor(sort, timeFilter)
+    }
+
+    private fun showSortDialog() {
+        val values = listOf("best", "hot", "new", "rising", "controversial", "top")
+        val labels = values.map { sortLabelFor(it, "") }.toTypedArray()
+        val checked = values.indexOf(sort).coerceAtLeast(0)
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("Sort by")
+            .setSingleChoiceItems(labels, checked) { dialog, which ->
+                dialog.dismiss()
+                val chosen = values[which]
+                if (chosen == "top" || chosen == "controversial") {
+                    showTimeFilterDialog(chosen)
+                } else {
+                    applySort(chosen, "")
+                }
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun showTimeFilterDialog(baseSort: String) {
+        val options = listOf("hour", "day", "week", "month", "year", "all")
+        val checked = if (baseSort == sort) options.indexOf(timeFilter).coerceAtLeast(0) else 0
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("Time filter")
+            .setSingleChoiceItems(options.toTypedArray(), checked) { dialog, which ->
+                dialog.dismiss()
+                applySort(baseSort, options[which])
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    /** Switches the feed to a new sort/time filter from the first page.
+     *  Session-only, like sort changes in the listing activities. */
+    private fun applySort(newSort: String, newTimeFilter: String) {
+        if (newSort == sort && newTimeFilter == timeFilter) return
+        sort = newSort
+        timeFilter = newTimeFilter
+        updateSortLabel()
+        loadToken++
+        items.clear()
+        afterCursor = null
+        fetchedCount = 0
+        loadingBatch = false
+        exhausted = false
+        currentPos = 0
+        stopProgressUpdater()
+        exoPlayer?.stop()
+        currentPlayerView?.player = null
+        currentPlayerView = null
+        adapter.notifyDataSetChanged()
+        recyclerView.scrollToPosition(0)
+        emptyText.visibility = View.GONE
+        loadBatch(first = true)
     }
 
     private fun togglePlay() {
