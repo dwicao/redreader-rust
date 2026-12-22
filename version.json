@@ -1,9 +1,9 @@
 {
-  "version": "1.82-rust55",
-  "versionCode": 223,
-  "tag": "v1.82-rust55",
-  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.82-rust55/RedReaderRust-v1.82-rust55.apk",
+  "version": "1.83-rust56",
+  "versionCode": 224,
+  "tag": "v1.83-rust56",
+  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.83-rust56/RedReaderRust-v1.83-rust56.apk",
   "sha256": "",
   "size": 0,
-  "releaseNotes": "Infinity Mode: total upvotes and total comments now shown as a text line in the caption block, right above the flair. It stays visible even when the right rail is hidden, and the upvote total updates live after voting or double-tap upvote."
+  "releaseNotes": "Infinity Mode buttons restyled: transparent fill with a thin themed border. Icon buttons (rail toggle, back, and the right rail) get a circular ring, and the feed/sort text buttons get a pill outline. The video now shows through the buttons in both dark and light themes."
 }

@@ -431,8 +431,17 @@ class InfinityActivity : BaseActivity() {
             PorterDuff.Mode.SRC_IN
         )
 
+    private fun ringBackground(): Int =
+        if (Prefs.isDarkTheme(this)) R.drawable.bg_rail_chip_dark
+        else R.drawable.bg_rail_chip_light
+
+    private fun pillBackground(): Int =
+        if (Prefs.isDarkTheme(this)) R.drawable.bg_infinity_top_chip_dark
+        else R.drawable.bg_infinity_top_chip_light
+
     private fun applyRailTheme(button: ImageButton) {
         button.colorFilter = themeIconTint()
+        button.setBackgroundResource(ringBackground())
     }
 
     /** Top controls (back/feed/sort) are plain themed glyphs/text over
@@ -440,6 +449,9 @@ class InfinityActivity : BaseActivity() {
     private fun applyTopTheme() {
         val dark = Prefs.isDarkTheme(this)
         backButton.colorFilter = themeIconTint()
+        backButton.setBackgroundResource(ringBackground())
+        feedButton.setBackgroundResource(pillBackground())
+        sortButton.setBackgroundResource(pillBackground())
         val textColor = if (dark) Color.WHITE else Color.parseColor("#DE000000")
         feedButton.setTextColor(textColor)
         sortButton.setTextColor(textColor)
@@ -957,9 +969,17 @@ class InfinityActivity : BaseActivity() {
             seekBar.max = 100
             seekBar.progress = 0
             // Theme-compliant rail: semi-transparent themed icon tints
-            // over the video, with no chip backgrounds behind them.
+            // over the video, inside transparent ring button outlines.
             val dark = Prefs.isDarkTheme(itemView.context)
             val tint = themeIconTint()
+            val ring = ringBackground()
+            upvoteButton.setBackgroundResource(ring)
+            downvoteButton.setBackgroundResource(ring)
+            commentsButton.setBackgroundResource(ring)
+            shareButton.setBackgroundResource(ring)
+            savePostButton.setBackgroundResource(ring)
+            saveMediaButton.setBackgroundResource(ring)
+            muteButton.setBackgroundResource(ring)
             commentsButton.colorFilter = tint
             shareButton.colorFilter = tint
             saveMediaButton.colorFilter = tint
