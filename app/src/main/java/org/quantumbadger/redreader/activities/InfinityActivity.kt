@@ -380,18 +380,16 @@ class InfinityActivity : BaseActivity() {
     private fun voteStateFor(post: RustPost): VoteUi =
         voteState.getOrPut(post.name) { VoteUi(post.likes, post.score) }
 
-    private fun railChipRes(): Int =
-        if (Prefs.isDarkTheme(this)) R.drawable.bg_rail_chip_dark
-        else R.drawable.bg_rail_chip_light
-
-    /** White-fill vector icons need no tint on dark theme; on light theme
-     *  they get a near-black tint (their chips are near-white there). */
-    private fun themeIconTint(): PorterDuffColorFilter? =
-        if (Prefs.isDarkTheme(this)) null
-        else PorterDuffColorFilter(Color.parseColor("#DE000000"), PorterDuff.Mode.SRC_IN)
+    /** Rail/top icons are drawn semi-transparent over the video:
+     *  light glyphs on dark theme, dark glyphs on light theme. */
+    private fun themeIconTint(): PorterDuffColorFilter =
+        PorterDuffColorFilter(
+            if (Prefs.isDarkTheme(this)) Color.argb(205, 255, 255, 255)
+            else Color.argb(205, 0, 0, 0),
+            PorterDuff.Mode.SRC_IN
+        )
 
     private fun applyRailTheme(button: ImageButton) {
-        button.background = ContextCompat.getDrawable(this, railChipRes())
         button.colorFilter = themeIconTint()
     }
 
@@ -430,21 +428,18 @@ class InfinityActivity : BaseActivity() {
     private fun applyVoteUi(holder: VideoHolder) {
         val post = holder.boundPost ?: return
         val state = voteStateFor(post)
-        val dark = Prefs.isDarkTheme(this)
         holder.upvoteButton.setImageResource(
-            when {
-                state.likes == "up" -> R.drawable.arrow_up_bold_orangered
-                dark -> R.drawable.arrow_up_bold_dark
-                else -> R.drawable.arrow_up_bold_light
-            }
+            if (state.likes == "up") R.drawable.arrow_up_bold_orangered
+            else R.drawable.arrow_up_bold_dark
         )
+        holder.upvoteButton.colorFilter =
+            if (state.likes == "up") null else themeIconTint()
         holder.downvoteButton.setImageResource(
-            when {
-                state.likes == "down" -> R.drawable.arrow_down_bold_periwinkle
-                dark -> R.drawable.arrow_down_bold_dark
-                else -> R.drawable.arrow_down_bold_light
-            }
+            if (state.likes == "down") R.drawable.arrow_down_bold_periwinkle
+            else R.drawable.arrow_down_bold_dark
         )
+        holder.downvoteButton.colorFilter =
+            if (state.likes == "down") null else themeIconTint()
         holder.upvoteCount.text = UiHelpers.scoreText(state.score)
     }
 
@@ -649,7 +644,7 @@ class InfinityActivity : BaseActivity() {
     private fun showFeedDialog() {
         val customs = Prefs.customSubreddits()
         val labels = mutableListOf("Frontpage", "Popular", "r/all")
-        customs.forEach { labels.add("${it.name}  (r/${it.subreddits})") }
+        customs.forEach { labels.add(it.name) }
         labels.add("Go to subreddit…")
         val checked = when (feedKind) {
             "frontpage" -> 0
@@ -901,20 +896,17 @@ class InfinityActivity : BaseActivity() {
             progress.visibility = View.GONE
             seekBar.max = 100
             seekBar.progress = 0
-            // Theme-compliant rail: chip circles + icon tints follow the
-            // device theme so every glyph stays readable over any video.
+            // Theme-compliant rail: semi-transparent themed icon tints
+            // over the video, with no chip backgrounds behind them.
             val dark = Prefs.isDarkTheme(itemView.context)
-            val chip = ContextCompat.getDrawable(itemView.context, railChipRes())
-            upvoteButton.background = chip
-            downvoteButton.background = chip
-            commentsButton.background = chip
-            shareButton.background = chip
-            savePostButton.background = chip
-            saveMediaButton.background = chip
             val tint = themeIconTint()
             commentsButton.colorFilter = tint
             shareButton.colorFilter = tint
             saveMediaButton.colorFilter = tint
+            val countColor = if (dark) Color.argb(217, 255, 255, 255)
+                else Color.argb(217, 0, 0, 0)
+            upvoteCount.setTextColor(countColor)
+            commentsCount.setTextColor(countColor)
             applySaveUi(this)
             applyVoteUi(this)
         }
