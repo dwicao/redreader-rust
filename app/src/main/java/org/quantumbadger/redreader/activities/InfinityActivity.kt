@@ -62,6 +62,7 @@ class InfinityActivity : BaseActivity() {
     private lateinit var backButton: ImageButton
     private lateinit var muteButton: ImageButton
     private lateinit var sortButton: TextView
+    private lateinit var feedButton: TextView
     private val adapter = VideoAdapter()
 
     private var exoPlayer: ExoPlayer? = null
@@ -116,6 +117,9 @@ class InfinityActivity : BaseActivity() {
         sortButton = findViewById(R.id.sort_button)
         updateSortLabel()
         sortButton.setOnClickListener { showSortDialog() }
+        feedButton = findViewById(R.id.feed_button)
+        updateFeedLabel()
+        feedButton.setOnClickListener { showFeedDialog() }
 
         layoutManager = LinearLayoutManager(this, LinearLayoutManager.VERTICAL, false)
         recyclerView.layoutManager = layoutManager
@@ -544,13 +548,9 @@ class InfinityActivity : BaseActivity() {
             .show()
     }
 
-    /** Switches the feed to a new sort/time filter from the first page.
-     *  Session-only, like sort changes in the listing activities. */
-    private fun applySort(newSort: String, newTimeFilter: String) {
-        if (newSort == sort && newTimeFilter == timeFilter) return
-        sort = newSort
-        timeFilter = newTimeFilter
-        updateSortLabel()
+    /** Reloads the feed from page zero with the current kind/sort,
+     *  discarding any in-flight batch from the previous parameters. */
+    private fun resetFeed() {
         loadToken++
         items.clear()
         afterCursor = null
@@ -566,6 +566,89 @@ class InfinityActivity : BaseActivity() {
         recyclerView.scrollToPosition(0)
         emptyText.visibility = View.GONE
         loadBatch(first = true)
+    }
+
+    /** Switches the feed to a new sort/time filter from the first page.
+     *  Session-only, like sort changes in the listing activities. */
+    private fun applySort(newSort: String, newTimeFilter: String) {
+        if (newSort == sort && newTimeFilter == timeFilter) return
+        sort = newSort
+        timeFilter = newTimeFilter
+        updateSortLabel()
+        resetFeed()
+    }
+
+    private fun updateFeedLabel() {
+        feedButton.text = when (feedKind) {
+            "popular" -> "Popular"
+            "all" -> "r/all"
+            "subreddit" -> "r/$feedSubreddit"
+            "combination" -> Prefs.customSubreddits()
+                .firstOrNull { it.subreddits == feedSubreddit }?.name
+                ?: "r/${feedSubreddit.substringBefore(",")}"
+            else -> "Frontpage"
+        }
+    }
+
+    private fun showFeedDialog() {
+        val customs = Prefs.customSubreddits()
+        val labels = mutableListOf("Frontpage", "Popular", "r/all")
+        customs.forEach { labels.add("${it.name}  (r/${it.subreddits})") }
+        labels.add("Go to subreddit…")
+        val checked = when (feedKind) {
+            "frontpage" -> 0
+            "popular" -> 1
+            "all" -> 2
+            "combination" -> {
+                val idx = customs.indexOfFirst { it.subreddits == feedSubreddit }
+                if (idx >= 0) 3 + idx else -1
+            }
+            else -> -1
+        }
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("Feed")
+            .setSingleChoiceItems(labels.toTypedArray(), checked) { dialog, which ->
+                dialog.dismiss()
+                when (which) {
+                    0 -> applyFeed("frontpage", "")
+                    1 -> applyFeed("popular", "")
+                    2 -> applyFeed("all", "")
+                    labels.lastIndex -> showGoToSubredditDialog()
+                    else -> applyFeed("combination", customs[which - 3].subreddits)
+                }
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun showGoToSubredditDialog() {
+        val input = android.widget.EditText(this).apply {
+            hint = "Subreddit name (e.g. android)"
+            inputType = android.text.InputType.TYPE_CLASS_TEXT
+        }
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("Go to subreddit")
+            .setView(input)
+            .setPositiveButton("Open") { _, _ ->
+                val name = input.text.toString().trim()
+                    .removePrefix("r/")
+                    .removePrefix("/")
+                    .substringBefore("/")
+                    .trim()
+                if (name.isNotEmpty()) applyFeed("subreddit", name)
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    /** Switches the feed source; the chosen sort is kept. Session-only:
+     *  the home feed selection is untouched. */
+    private fun applyFeed(newKind: String, newSubreddit: String) {
+        if (newKind == feedKind && newSubreddit == feedSubreddit) return
+        feedKind = newKind
+        feedSubreddit = newSubreddit
+        updateFeedLabel()
+        resetFeed()
     }
 
     private fun togglePlay() {
