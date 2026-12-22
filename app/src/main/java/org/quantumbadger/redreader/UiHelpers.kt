@@ -40,6 +40,7 @@ import androidx.appcompat.widget.Toolbar
 import androidx.core.content.FileProvider
 import androidx.core.graphics.drawable.DrawableCompat
 import androidx.lifecycle.lifecycleScope
+import androidx.media3.common.Player
 import androidx.recyclerview.widget.RecyclerView
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -85,6 +86,26 @@ object UiHelpers {
      */
     fun inlineMediaUrlAtOffset(ranges: List<Triple<Int, Int, String>>, offset: Int): String? =
         ranges.firstOrNull { offset >= it.first && offset < it.second && it.third.isNotEmpty() }?.third
+
+    /**
+     * Whether a horizontal fling may change the viewer page: only in a
+     * multi-page gallery, at natural (or smaller) zoom so pinch/pan is
+     * never stolen while zoomed in, and only after the image has been
+     * zoomed in at least once this viewer session (first-open swipes
+     * are almost always the start of an accidental pinch/pan).
+     */
+    fun viewerSwipeAllowed(hasZoomedOnce: Boolean, scale: Float, gallerySize: Int): Boolean =
+        hasZoomedOnce && gallerySize > 1 && scale <= 1f
+
+    /**
+     * Whether the screen must stay on for native video playback:
+     * while play-when-ready is engaged and the player is buffering or
+     * ready (buffering included so a stall cannot sleep the screen
+     * mid-video). Paused, ended and idle release the screen.
+     */
+    fun videoKeepScreenOn(playWhenReady: Boolean, playbackState: Int): Boolean =
+        playWhenReady &&
+            (playbackState == Player.STATE_BUFFERING || playbackState == Player.STATE_READY)
 
     /** Resolves a theme color attribute (framework or RR custom attrs).
      *  The fallback is night-aware so a missing attribute can never

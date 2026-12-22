@@ -1,7 +1,10 @@
 package org.quantumbadger.redreader
 
+import androidx.media3.common.Player
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -63,5 +66,33 @@ class ViewerHelpersTest {
             listOf("https://i.redd.it/1.jpg", "https://i.redd.it/2.gif"),
             UiHelpers.galleryUrls(post)
         )
+    }
+
+    @Test
+    fun swipeLockedUntilFirstZoomIn() {
+        // First open (never zoomed): no paging at any scale.
+        assertFalse(UiHelpers.viewerSwipeAllowed(false, 1f, 3))
+        assertFalse(UiHelpers.viewerSwipeAllowed(false, 0.8f, 3))
+        assertFalse(UiHelpers.viewerSwipeAllowed(false, 2f, 3))
+        // After zooming in once: paging at natural/zoomed-out scale.
+        assertTrue(UiHelpers.viewerSwipeAllowed(true, 1f, 3))
+        assertTrue(UiHelpers.viewerSwipeAllowed(true, 0.5f, 3))
+        // While zoomed in it stays pan-only even with the latch set.
+        assertFalse(UiHelpers.viewerSwipeAllowed(true, 1.01f, 3))
+        // Single-page galleries never page.
+        assertFalse(UiHelpers.viewerSwipeAllowed(true, 1f, 1))
+        assertFalse(UiHelpers.viewerSwipeAllowed(true, 1f, 0))
+    }
+
+    @Test
+    fun keepScreenOnOnlyWhilePlaying() {
+        assertTrue(UiHelpers.videoKeepScreenOn(true, Player.STATE_READY))
+        assertTrue(UiHelpers.videoKeepScreenOn(true, Player.STATE_BUFFERING))
+        // Paused: screen may sleep even though the player is ready.
+        assertFalse(UiHelpers.videoKeepScreenOn(false, Player.STATE_READY))
+        assertFalse(UiHelpers.videoKeepScreenOn(false, Player.STATE_BUFFERING))
+        // Ended/idle never hold the screen.
+        assertFalse(UiHelpers.videoKeepScreenOn(true, Player.STATE_ENDED))
+        assertFalse(UiHelpers.videoKeepScreenOn(true, Player.STATE_IDLE))
     }
 }

@@ -67,6 +67,15 @@ class ImageViewActivity : BaseActivity() {
     private var pan = PointF(0f, 0f)
     private var barsVisible = true
 
+    /** Fling paging stays locked until the user zooms in once (pinch or
+     *  double-tap); never reset by page changes within this session. */
+    private var hasZoomedOnce = false
+
+    /** While a video page is shown, playback state owns the
+     *  keep-screen-on flag; otherwise the global pref applies. */
+    private var videoKeepActive = false
+    private var webVideoPlaying = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_image)
@@ -158,14 +167,16 @@ class ImageViewActivity : BaseActivity() {
     }
 
     /**
-     * Horizontal fling to change gallery page. Engages at natural zoom
-     * and zoomed-out (scale <= 1); while zoomed in it stays pan-only so
-     * pinch/pan gestures are never stolen (buttons still page there).
+     * Horizontal fling to change gallery page. Locked until the image
+     * has been zoomed in at least once this session; then engages at
+     * natural zoom and zoomed-out (scale <= 1), while zoomed in it
+     * stays pan-only so pinch/pan gestures are never stolen (buttons
+     * still page there).
      */
     private fun handleGalleryFling(
         e1: MotionEvent?, e2: MotionEvent, velocityX: Float, velocityY: Float
     ): Boolean {
-        if (galleryUrls.size <= 1 || scale > 1f) return false
+        if (!UiHelpers.viewerSwipeAllowed(hasZoomedOnce, scale, galleryUrls.size)) return false
         val startX = e1?.x ?: return false
         // Fling classification (distance/angle/velocity) lives in Rust.
         val page = RustCore.call(
@@ -212,6 +223,16 @@ class ImageViewActivity : BaseActivity() {
             } else {
                 android.util.Log.d("ImageViewActivity", "Video JS: $msg")
             }
+            when (msg) {
+                "PLAY" -> runOnUiThread {
+                    webVideoPlaying = true
+                    applyKeepScreenOn()
+                }
+                "PAUSE", "ENDED" -> runOnUiThread {
+                    webVideoPlaying = false
+                    applyKeepScreenOn()
+                }
+            }
             // AUDIO_ERR is log-only (silent-source videos are legitimate);
             // only a video-element failure gets the verbose dialog.
             if (msg.startsWith("MEDIA_ERR")) {
@@ -255,6 +276,9 @@ class ImageViewActivity : BaseActivity() {
     private fun showVideo() {
         videoErrorHandled = false
         mediaErrorHandled = false
+        videoKeepActive = true
+        webVideoPlaying = false
+        applyKeepScreenOn()
         // Reddit-hosted videos carry a DASH manifest: play those with the
         // native player, which muxes the separate audio track itself.
         val dashUrl = if (currentIndex == initialIndex) dashUrlExtra else ""
@@ -338,6 +362,9 @@ class ImageViewActivity : BaseActivity() {
             function playAudio(){if(!a)return;syncAudio();var pa=a.play();if(pa&&pa.catch)pa.catch(function(){});}
             v.addEventListener('play',playAudio);
             v.addEventListener('pause',function(){if(a)a.pause();});
+            v.addEventListener('play',function(){bridge('PLAY');});
+            v.addEventListener('pause',function(){bridge('PAUSE');});
+            v.addEventListener('ended',function(){bridge('ENDED');});
             v.addEventListener('seeked',function(){if(a&&Math.abs(a.currentTime-v.currentTime)>0.25)a.currentTime=v.currentTime;});
             v.addEventListener('ratechange',function(){if(a)a.playbackRate=v.playbackRate;});
             v.addEventListener('timeupdate',function(){
@@ -393,6 +420,11 @@ class ImageViewActivity : BaseActivity() {
             if (playbackState == Player.STATE_READY) {
                 progress.visibility = View.GONE
             }
+            applyKeepScreenOn()
+        }
+
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            applyKeepScreenOn()
         }
 
         override fun onPlayerError(error: PlaybackException) {
@@ -463,6 +495,23 @@ class ImageViewActivity : BaseActivity() {
         }
     }
 
+    /** Keep the screen awake exactly while video plays: a shown video
+     *  page owns the flag (paused video may sleep), image/gif pages
+     *  fall back to the global keep-screen-awake pref. */
+    private fun applyKeepScreenOn() {
+        val player = exoPlayer
+        val videoPlaying = videoKeepActive &&
+            ((player != null && playerView.visibility == View.VISIBLE &&
+                UiHelpers.videoKeepScreenOn(player.playWhenReady, player.playbackState)) ||
+                webVideoPlaying)
+        val keep = videoPlaying || (!videoKeepActive && Prefs.keepScreenAwake(this))
+        if (keep) {
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
+
     /** Stop native playback (page change, pause of the viewer, destroy). */
     private fun stopPlayer() {
         playerView.visibility = View.GONE
@@ -500,6 +549,22 @@ class ImageViewActivity : BaseActivity() {
         exoPlayer?.pause()
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (videoKeepActive && playerView.visibility != View.VISIBLE) {
+            // WebView playback state may have diverged while paused;
+            // re-sync the keep-screen-on flag from the element state.
+            webView.evaluateJavascript(
+                "document.getElementById('v') ? String(!document.getElementById('v').paused && !document.getElementById('v').ended) : 'false'"
+            ) { value ->
+                webVideoPlaying = value?.trim('"') == "true"
+                applyKeepScreenOn()
+            }
+        } else {
+            applyKeepScreenOn()
+        }
+    }
+
     override fun onDestroy() {
         playerView.player = null
         exoPlayer?.release()
@@ -510,6 +575,9 @@ class ImageViewActivity : BaseActivity() {
     }
 
     private fun showGif() {
+        videoKeepActive = false
+        webVideoPlaying = false
+        applyKeepScreenOn()
         stopPlayer()
         imageView.visibility = View.GONE
         webView.visibility = View.VISIBLE
@@ -535,6 +603,9 @@ class ImageViewActivity : BaseActivity() {
     }
 
     private fun showBitmap() {
+        videoKeepActive = false
+        webVideoPlaying = false
+        applyKeepScreenOn()
         stopWebView()
         stopPlayer()
         imageView.visibility = View.VISIBLE
@@ -607,6 +678,7 @@ class ImageViewActivity : BaseActivity() {
             object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
                 override fun onScale(detector: ScaleGestureDetector): Boolean {
                     scale = (scale * detector.scaleFactor).coerceIn(0.5f, 8f)
+                    if (scale > 1f) hasZoomedOnce = true
                     mode = 2
                     applyTransform()
                     return true
@@ -619,6 +691,7 @@ class ImageViewActivity : BaseActivity() {
                 override fun onDoubleTap(e: MotionEvent): Boolean {
                     if (scale > 1f) resetTransform() else {
                         scale = 2.5f
+                        hasZoomedOnce = true
                         applyTransform()
                     }
                     return true
