@@ -6,10 +6,12 @@ import android.graphics.Color
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffColorFilter
 import android.os.Bundle
+import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.ProgressBar
@@ -18,6 +20,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -156,7 +159,12 @@ class InfinityActivity : BaseActivity() {
                         fresh = first && guard == 0
                     )
                     guard++
-                    collected.addAll(parsed.posts.filter { UiHelpers.isInfinityVideo(it) })
+                    val readIds = Prefs.readPostIds()
+                    parsed.posts.forEach { it.isRead = it.id in readIds }
+                    val visible = UiHelpers.visiblePosts(
+                        parsed.posts, Prefs.hideReadPosts(this@InfinityActivity)
+                    )
+                    collected.addAll(visible.filter { UiHelpers.isInfinityVideo(it) })
                     fetchedCount += parsed.posts.size
                     cursor = parsed.after.ifEmpty { null }
                     if (cursor == null) break
@@ -214,6 +222,11 @@ class InfinityActivity : BaseActivity() {
         } else {
             MediaItem.Builder().setUri(post.mediaVideoUrl.ifEmpty { post.findUrl }).build()
         }
+        holder.playerView.layoutParams = FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            Gravity.CENTER
+        )
         holder.playerView.player = player
         player.setMediaItem(mediaItem)
         player.volume = if (muted) 0f else 1f
@@ -222,6 +235,28 @@ class InfinityActivity : BaseActivity() {
         holder.progress.visibility = View.VISIBLE
         holder.pauseIcon.visibility = View.GONE
         updateKeepScreen()
+        post.isRead = true
+        Prefs.markPostRead(post.id)
+    }
+
+    /** Small videos keep their natural pixel size instead of being
+     *  stretched to fill the screen; larger ones use fit-fullscreen. */
+    private fun applyVideoSize(holder: VideoHolder, videoSize: VideoSize) {
+        var vw = videoSize.width
+        var vh = videoSize.height
+        if (vw <= 0 || vh <= 0) return
+        if (videoSize.unappliedRotationDegrees % 180 != 0) {
+            val t = vw
+            vw = vh
+            vh = t
+        }
+        val metrics = resources.displayMetrics
+        val natural = vw <= metrics.widthPixels && vh <= metrics.heightPixels
+        holder.playerView.layoutParams = FrameLayout.LayoutParams(
+            if (natural) vw else ViewGroup.LayoutParams.MATCH_PARENT,
+            if (natural) vh else ViewGroup.LayoutParams.MATCH_PARENT,
+            Gravity.CENTER
+        )
     }
 
     private fun updateKeepScreen() {
@@ -245,6 +280,11 @@ class InfinityActivity : BaseActivity() {
             val holder = currentHolder()
             holder?.pauseIcon?.visibility = if (isPlaying) View.GONE else View.VISIBLE
             updateKeepScreen()
+        }
+
+        override fun onVideoSizeChanged(videoSize: VideoSize) {
+            val holder = currentHolder() ?: return
+            applyVideoSize(holder, videoSize)
         }
 
         override fun onPlayerError(error: PlaybackException) {

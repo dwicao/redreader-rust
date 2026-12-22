@@ -1,9 +1,9 @@
 {
-  "version": "1.74-rust47",
-  "versionCode": 215,
-  "tag": "v1.74-rust47",
-  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.74-rust47/RedReaderRust-v1.74-rust47.apk",
+  "version": "1.75-rust48",
+  "versionCode": 216,
+  "tag": "v1.75-rust48",
+  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.75-rust48/RedReaderRust-v1.75-rust48.apk",
   "sha256": "",
   "size": 0,
-  "releaseNotes": "Infinity Mode fixes: videos autoplay again when returning from the post/comments page (a manual pause before navigating stays paused). Tap-to-pause/play now actually works via manual tap detection (single tap toggles playback, double-tap still upvotes with the burst). New persistent mute/unmute button at the bottom-right corner: the choice is stored and applies to every following video and across app restarts. The right rail now follows the device theme (chip circles behind icons, theme-correct arrow/icon colors and tints) and gains two buttons: save post (local saves plus Reddit save when logged in, bookmark fills orange when saved) and save media (downloads the video file to the gallery). The top semi-transparent scrim layer over videos is removed."
+  "releaseNotes": "Infinity Mode refinements: small videos are no longer stretched to fill the screen. The player now uses fit sizing (true aspect ratio, no crop) and videos whose natural pixel size fits the screen are shown at that exact size centered on black, as-is. Infinity Mode also honors the Hide read posts setting: read posts are filtered out of the video feed, and videos you watch in Infinity are marked read so they disappear on the next visit when the option is on."
 }
