@@ -111,8 +111,10 @@
             android:textSize="14sp" />
     </LinearLayout>
 
-    <!-- Right-hand action rail: upvote, downvote, comments, share. -->
+    <!-- Right-hand action rail: vote, comments, share, save, mute.
+         Hidden by default; toggled from the corner button. -->
     <LinearLayout
+        android:id="@+id/rail_container"
         android:layout_width="72dp"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom|end"
@@ -250,6 +252,23 @@
                 android:contentDescription="Save media"
                 android:padding="10dp"
                 android:src="@drawable/download" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:gravity="center_horizontal"
+            android:orientation="vertical">
+
+            <ImageButton
+                android:id="@+id/mute_button"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:foreground="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="Mute or unmute"
+                android:padding="12dp"
+                android:src="@drawable/ic_volume_up_white_24dp" />
         </LinearLayout>
     </LinearLayout>
 

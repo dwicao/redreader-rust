@@ -1,9 +1,9 @@
 {
-  "version": "1.80-rust53",
-  "versionCode": 221,
-  "tag": "v1.80-rust53",
-  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.80-rust53/RedReaderRust-v1.80-rust53.apk",
+  "version": "1.81-rust54",
+  "versionCode": 222,
+  "tag": "v1.81-rust54",
+  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.81-rust54/RedReaderRust-v1.81-rust54.apk",
   "sha256": "",
   "size": 0,
-  "releaseNotes": "Infinity Mode fixes: subreddits and custom lists without videos no longer surface a JSON parsing error toast. Combined feeds now fetch per-subreddit (one bad subreddit no longer sinks the whole feed), per-page failures degrade gracefully to partial results or the empty state, and non-JSON bodies are no longer cached. The top controls are now plain text/icons with a contrasting shadow instead of pill backgrounds."
+  "releaseNotes": "Infinity Mode clean view: all right-side buttons are now hidden by default. A single toggle button in the bottom-right corner shows or hides the whole rail (vote, comments, share, save post, save media, and mute, which moved into the rail). The choice is remembered across sessions."
 }

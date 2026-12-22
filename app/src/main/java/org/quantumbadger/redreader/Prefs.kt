@@ -387,6 +387,17 @@ object Prefs {
         ).apply()
     }
 
+    /** Infinity Mode: whether the right rail buttons are shown
+     *  (hidden by default for a clean fullscreen view). */
+    fun infinityRailVisible(context: Context): Boolean =
+        prefs.getBoolean(context.getString(R.string.pref_infinity_rail_visible_key), false)
+
+    fun setInfinityRailVisible(context: Context, visible: Boolean) {
+        prefs.edit().putBoolean(
+            context.getString(R.string.pref_infinity_rail_visible_key), visible
+        ).apply()
+    }
+
     fun markPostsAsRead(context: Context): Boolean =
         prefs.getBoolean(context.getString(R.string.pref_behaviour_mark_posts_as_read_key), true)
 

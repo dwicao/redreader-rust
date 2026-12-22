@@ -58,7 +58,8 @@ class InfinityActivity : BaseActivity() {
     private lateinit var loadingBar: ProgressBar
     private lateinit var emptyText: TextView
     private lateinit var backButton: ImageButton
-    private lateinit var muteButton: ImageButton
+    private lateinit var railToggleButton: ImageButton
+    private var railVisible = false
     private lateinit var sortButton: TextView
     private lateinit var feedButton: TextView
     private val adapter = VideoAdapter()
@@ -111,10 +112,10 @@ class InfinityActivity : BaseActivity() {
         backButton = findViewById(R.id.back_button)
         backButton.setOnClickListener { finish() }
         muted = Prefs.infinityMuted(this)
-        muteButton = findViewById(R.id.mute_button)
-        applyRailTheme(muteButton)
-        updateMuteIcon()
-        muteButton.setOnClickListener { toggleMute() }
+        railVisible = Prefs.infinityRailVisible(this)
+        railToggleButton = findViewById(R.id.rail_toggle_button)
+        applyRailTheme(railToggleButton)
+        railToggleButton.setOnClickListener { toggleRailVisible() }
         sortButton = findViewById(R.id.sort_button)
         updateSortLabel()
         sortButton.setOnClickListener { showSortDialog() }
@@ -451,14 +452,27 @@ class InfinityActivity : BaseActivity() {
         muted = !muted
         Prefs.setInfinityMuted(this, muted)
         exoPlayer?.volume = if (muted) 0f else 1f
-        updateMuteIcon()
+        currentHolder()?.let { applyMuteIcon(it) }
     }
 
-    private fun updateMuteIcon() {
-        muteButton.setImageResource(
+    private fun applyMuteIcon(holder: VideoHolder) {
+        holder.muteButton.setImageResource(
             if (muted) R.drawable.ic_volume_off_white_24dp
             else R.drawable.ic_volume_up_white_24dp
         )
+    }
+
+    private fun toggleRailVisible() {
+        railVisible = !railVisible
+        Prefs.setInfinityRailVisible(this, railVisible)
+        val first = layoutManager.findFirstVisibleItemPosition()
+        val last = layoutManager.findLastVisibleItemPosition()
+        for (pos in first..last) {
+            val holder =
+                recyclerView.findViewHolderForAdapterPosition(pos) as? VideoHolder
+            holder?.railContainer?.visibility =
+                if (railVisible) View.VISIBLE else View.GONE
+        }
     }
 
     private fun applyVoteUi(holder: VideoHolder) {
@@ -808,6 +822,8 @@ class InfinityActivity : BaseActivity() {
         val shareButton: ImageButton = itemView.findViewById(R.id.share_button)
         val savePostButton: ImageButton = itemView.findViewById(R.id.save_post_button)
         val saveMediaButton: ImageButton = itemView.findViewById(R.id.save_media_button)
+        val muteButton: ImageButton = itemView.findViewById(R.id.mute_button)
+        val railContainer: View = itemView.findViewById(R.id.rail_container)
         val seekBar: SeekBar = itemView.findViewById(R.id.seek_bar)
         val upvoteCount: TextView = itemView.findViewById(R.id.upvote_count)
         private val downvoteCount: TextView = itemView.findViewById(R.id.downvote_count)
@@ -892,6 +908,7 @@ class InfinityActivity : BaseActivity() {
             shareButton.setOnClickListener { boundPost?.let { sharePost(it) } }
             savePostButton.setOnClickListener { boundPost?.let { toggleSavePost(it) } }
             saveMediaButton.setOnClickListener { boundPost?.let { saveMedia(it) } }
+            muteButton.setOnClickListener { toggleMute() }
             itemView.findViewById<View>(R.id.caption_block)
                 .setOnClickListener { boundPost?.let { openPost(it) } }
             seekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
@@ -939,6 +956,9 @@ class InfinityActivity : BaseActivity() {
             commentsButton.colorFilter = tint
             shareButton.colorFilter = tint
             saveMediaButton.colorFilter = tint
+            muteButton.colorFilter = tint
+            applyMuteIcon(this)
+            railContainer.visibility = if (railVisible) View.VISIBLE else View.GONE
             val countColor = if (dark) Color.argb(217, 255, 255, 255)
                 else Color.argb(217, 0, 0, 0)
             upvoteCount.setTextColor(countColor)

@@ -1156,6 +1156,7 @@
 	<!-- 2018-09-11 -->
 	<string name="pref_behaviour_hide_read_posts_key" translatable="false">pref_behaviour_hide_read_posts</string>
 	<string name="pref_infinity_muted_key" translatable="false">pref_infinity_muted</string>
+	<string name="pref_infinity_rail_visible_key" translatable="false">pref_infinity_rail_visible</string>
 	<string name="pref_behaviour_hide_read_posts_title">Hide read posts</string>
 
 	<!-- 2018-10-06 -->

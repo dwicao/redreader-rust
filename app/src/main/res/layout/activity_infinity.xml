@@ -59,18 +59,18 @@
         android:textSize="13sp"
         android:textStyle="bold" />
 
-    <!-- Persistent mute toggle: remembers state across videos/restarts. -->
+    <!-- Always-visible toggle for the right-hand rail buttons. -->
     <ImageButton
-        android:id="@+id/mute_button"
+        android:id="@+id/rail_toggle_button"
         android:layout_width="48dp"
         android:layout_height="48dp"
         android:layout_gravity="bottom|end"
         android:layout_marginEnd="16dp"
         android:layout_marginBottom="20dp"
         android:foreground="?attr/selectableItemBackgroundBorderless"
-        android:contentDescription="Mute or unmute"
+        android:contentDescription="Show or hide controls"
         android:padding="12dp"
-        android:src="@drawable/ic_volume_up_white_24dp" />
+        android:src="@drawable/dots_vertical_dark" />
 
     <ProgressBar
         android:id="@+id/loading"
