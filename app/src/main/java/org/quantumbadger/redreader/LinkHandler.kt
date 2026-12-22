@@ -44,7 +44,7 @@ object LinkHandler {
                 )
             )
             "post" -> openPostById(context, s("postId"))
-            "video" -> openVideoPlayer(context, s("postId"), s("videoId"), s("dashUrl"))
+            "video" -> openVideoPlayer(context, url, s("postId"), s("videoId"), s("dashUrl"))
             "gallery" -> context.startActivity(
                 AlbumListingActivity.intent(context, galleryId = s("galleryId"))
             )
@@ -116,22 +116,36 @@ object LinkHandler {
     /**
      * Comment-embedded video (`/link/<postId>/video/<videoId>/player`):
      * fetch the post for its authoritative DASH manifest and play it in
-     * the viewer; fall back to deriving the manifest URL from the slug.
+     * the viewer. The manifest derived from the video slug
+     * (`https://v.redd.it/<videoId>/DASHPlaylist.mpd`) is playable on its
+     * own, so it is used whenever the post fetch yields no manifest —
+     * a null/failed fetch must not block playback.
      */
     private fun openVideoPlayer(
-        context: Context, postId: String, videoId: String, derivedDash: String
+        context: Context, sourceUrl: String, postId: String, videoId: String,
+        derivedDash: String
     ) {
         Thread {
             val main = android.os.Handler(android.os.Looper.getMainLooper())
+            fun openViewer(dash: String, title: String) {
+                context.startActivity(
+                    ImageViewActivity.intent(context, sourceUrl, title, dash)
+                )
+            }
             try {
                 val post = RedditApi.fetchPostById(context, postId)
+                val postDash = post?.mediaDashUrl?.takeIf { it.isNotEmpty() }
+                val dash = postDash ?: derivedDash
                 main.post {
-                    val dash = post?.mediaDashUrl?.takeIf { it.isNotEmpty() }
-                        ?: derivedDash
-                    if (post != null && dash.isNotEmpty()) {
-                        context.startActivity(
-                            ImageViewActivity.intent(context, post.findUrl, post.title, dash)
-                        )
+                    if (dash.isNotEmpty()) {
+                        if (postDash == null) {
+                            CrashLog.log(
+                                "LinkHandler",
+                                "video_player using derived dash postId=$postId " +
+                                    "videoId=$videoId postFetched=${post != null}"
+                            )
+                        }
+                        openViewer(dash, post?.title?.takeIf { it.isNotEmpty() } ?: "Video")
                     } else {
                         UiHelpers.toast(context, "Video not available")
                     }
@@ -139,6 +153,15 @@ object LinkHandler {
             } catch (e: Exception) {
                 CrashLog.log("LinkHandler", "video_player fetch failed postId=$postId videoId=$videoId", e)
                 main.post {
+                    if (derivedDash.isNotEmpty()) {
+                        CrashLog.log(
+                            "LinkHandler",
+                            "video_player fetch threw, using derived dash postId=$postId videoId=$videoId",
+                            e
+                        )
+                        openViewer(derivedDash, "Video")
+                        return@post
+                    }
                     val activity = context as? android.app.Activity
                     if (activity != null && !activity.isFinishing) {
                         UiHelpers.showError(

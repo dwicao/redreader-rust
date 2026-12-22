@@ -871,6 +871,18 @@ mod tests {
         assert_eq!(r["postId"], "abc123");
         assert_eq!(r["dashUrl"], "https://v.redd.it/xyz789/DASHPlaylist.mpd");
 
+        // Long (13-char) IDs as seen in current comment-embedded videos.
+        let r = route_url(
+            "https://reddit.com/link/19ugk9iblnldx/video/qrkt2yc33x8i1/player",
+        );
+        assert_eq!(r["route"], "video");
+        assert_eq!(r["postId"], "19ugk9iblnldx");
+        assert_eq!(r["videoId"], "qrkt2yc33x8i1");
+        assert_eq!(
+            r["dashUrl"],
+            "https://v.redd.it/qrkt2yc33x8i1/DASHPlaylist.mpd"
+        );
+
         let r = route_url("https://www.reddit.com/search/?q=hello");
         assert_eq!(r["route"], "search");
         assert_eq!(r["sort"], "relevance");

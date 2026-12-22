@@ -1,9 +1,9 @@
 {
-  "version": "1.84-rust57",
-  "versionCode": 225,
-  "tag": "v1.84-rust57",
-  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.84-rust57/RedReaderRust-v1.84-rust57.apk",
+  "version": "1.85-rust58",
+  "versionCode": 226,
+  "tag": "v1.85-rust58",
+  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.85-rust58/RedReaderRust-v1.85-rust58.apk",
   "sha256": "",
   "size": 0,
-  "releaseNotes": "Infinity Mode caption order fixed: the flair chip now sits directly below the subreddit and time line, with the upvote/comment counts line below the flair and above the title."
+  "releaseNotes": "Fixed comment video links (reddit.com/link/<id>/video/<id>/player) not playing in the in-app viewer. Playback no longer depends on fetching the post successfully: when the post lookup yields no DASH manifest (or fails), the manifest derived from the video slug is played instead."
 }
