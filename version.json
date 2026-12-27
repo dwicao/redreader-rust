@@ -1,9 +1,9 @@
 {
-  "version": "1.87-rust60",
-  "versionCode": 228,
-  "tag": "v1.87-rust60",
-  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.87-rust60/RedReaderRust-v1.87-rust60.apk",
+  "version": "1.88-rust61",
+  "versionCode": 229,
+  "tag": "v1.88-rust61",
+  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.88-rust61/RedReaderRust-v1.88-rust61.apk",
   "sha256": "",
   "size": 0,
-  "releaseNotes": "Default post sort is now Top (today) for frontpage, subreddits, user posts, and multireddits, including subreddit deep links; a one-time migration updates devices that had saved the old hot/new defaults. Also fixed some v.redd.it posts rendering as a still image instead of playable video: the video object is now also read from secure_media, and bare v.redd.it slug posts get a derived DASH manifest."
+  "releaseNotes": "Fixed crossposted videos rendering as a still image instead of playing, and 'Open link: v.redd.it' answering 'Post not found'. Video info is now also read from the original post in crosspost_parent_list, posts with a DASH manifest open as video from listings and comments, and a bare v.redd.it slug routes to the video player instead of a post lookup."
 }

@@ -133,7 +133,11 @@ object LinkHandler {
                 )
             }
             try {
-                val post = RedditApi.fetchPostById(context, postId)
+                val post = if (postId.isNotEmpty()) {
+                    RedditApi.fetchPostById(context, postId)
+                } else {
+                    null
+                }
                 val postDash = post?.mediaDashUrl?.takeIf { it.isNotEmpty() }
                 val dash = postDash ?: derivedDash
                 main.post {

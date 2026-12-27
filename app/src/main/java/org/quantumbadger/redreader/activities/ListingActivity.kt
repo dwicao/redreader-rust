@@ -619,7 +619,8 @@ abstract class ListingActivity : BaseActivity(), PostAdapter.Callbacks {
             )
             // Videos and GIFs (Reddit serves GIFs as mp4 variants) play in
             // the in-app viewer (HTML5 WebView), not the browser.
-            post.mediaVideoUrl.isNotEmpty() || post.isVideo ||
+            post.mediaVideoUrl.isNotEmpty() || post.mediaDashUrl.isNotEmpty() ||
+                post.isVideo ||
                 UiHelpers.isVideoFileUrl(post.findUrl) ||
                 UiHelpers.isGifUrl(post.findUrl) -> {
                 startActivity(

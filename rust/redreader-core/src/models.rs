@@ -105,10 +105,26 @@ pub fn normalize_post(d: &Value) -> Value {
     // Some payloads carry the video only under secure_media (media is
     // null there); fall back to it so such posts still play as video
     // instead of rendering as a still image.
+    // Crossposts often carry no video object at the top level; the
+    // original post embedded in crosspost_parent_list has it.
+    let crosspost_parent = d
+        .get("crosspost_parent_list")
+        .and_then(|v| v.as_array())
+        .and_then(|a| a.first());
     let reddit_video = d
         .get("media")
         .and_then(|m| m.get("reddit_video"))
-        .or_else(|| d.get("secure_media").and_then(|m| m.get("reddit_video")));
+        .or_else(|| d.get("secure_media").and_then(|m| m.get("reddit_video")))
+        .or_else(|| {
+            crosspost_parent
+                .and_then(|p| p.get("media"))
+                .and_then(|m| m.get("reddit_video"))
+        })
+        .or_else(|| {
+            crosspost_parent
+                .and_then(|p| p.get("secure_media"))
+                .and_then(|m| m.get("reddit_video"))
+        });
     let media_video = reddit_video
         .and_then(|v| v.get("fallback_url"))
         .and_then(|x| x.as_str())
@@ -253,7 +269,7 @@ pub fn normalize_post(d: &Value) -> Value {
         "saved": bool_of(d, "saved"),
         "clicked": bool_of(d, "clicked"),
         "isSelf": bool_of(d, "is_self"),
-        "isVideo": bool_of(d, "is_video"),
+        "isVideo": bool_of(d, "is_video") || !media_video.is_empty() || !media_dash.is_empty(),
         "postHint": s(d, "post_hint"),
         "likes": likes_str(d),
         "editedUtc": edited_utc(d),
@@ -938,6 +954,26 @@ mod tests {
         let n = normalize_post(&post);
         assert_eq!(n["mediaVideoUrl"], "");
         assert_eq!(n["mediaDashUrl"], "https://v.redd.it/z9abc/DASHPlaylist.mpd");
+    }
+
+    #[test]
+    fn post_crosspost_parent_video_fallback() {
+        // Crosspost: no top-level media; the original post in
+        // crosspost_parent_list carries reddit_video.
+        let post = json!({
+            "id": "xpost1", "name": "t3_xpost1", "title": "X", "author": "u", "subreddit": "s",
+            "num_comments": 1, "score": 5, "selftext": "", "permalink": "/r/s/comments/xpost1",
+            "created_utc": 1700000000.0, "url": "https://v.redd.it/parent1",
+            "media": null, "secure_media": null,
+            "crosspost_parent_list": [{
+                "id": "parent1", "name": "t3_parent1", "url": "https://v.redd.it/parent1",
+                "media": {"reddit_video": {"fallback_url": "https://v.redd.it/parent1/DASH_720.mp4", "dash_url": "https://v.redd.it/parent1/DASHPlaylist.mpd"}}
+            }]
+        });
+        let n = normalize_post(&post);
+        assert_eq!(n["findUrl"], "https://v.redd.it/parent1/DASH_720.mp4");
+        assert_eq!(n["mediaDashUrl"], "https://v.redd.it/parent1/DASHPlaylist.mpd");
+        assert_eq!(n["isVideo"], true);
     }
 
     #[test]

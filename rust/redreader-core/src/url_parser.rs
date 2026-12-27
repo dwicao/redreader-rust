@@ -159,9 +159,16 @@ pub fn parse_url(raw: &str) -> Value {
     // redd.it/<id> shortlinks lose their host during unwrapping, so handle
     // them before normalising.
     if let Some(orig) = split_url(raw) {
-        if orig.host == "redd.it" || orig.host.ends_with(".redd.it") {
-            let segs = path_segments(&orig.path);
-            if segs.len() == 1 && looks_like_reddit_id(&segs[0]) {
+        let segs = path_segments(&orig.path);
+        if segs.len() == 1 && looks_like_reddit_id(&segs[0]) {
+            // v.redd.it/<slug> is a media ID, not a post ID: it must play
+            // as video, not resolve as a (nonexistent) post.
+            if orig.host == "v.redd.it" || orig.host == "www.v.redd.it" {
+                return json!({
+                    "type": "video_player", "postId": "", "videoId": segs[0]
+                });
+            }
+            if orig.host == "redd.it" || orig.host.ends_with(".redd.it") {
                 return json!({"type": "post_id", "postId": segs[0]});
             }
         }
@@ -183,11 +190,15 @@ pub fn parse_url(raw: &str) -> Value {
 
 fn classify(seg: &[String], parsed: &ParsedUrl, unwrapped: &str) -> Option<Value> {
     // Bare redd.it/<id> and /video/<id> shortlinks
-    if (parsed.host == "redd.it" || parsed.host.ends_with(".redd.it")) && seg.len() == 1 {
-        if looks_like_reddit_id(&seg[0]) {
+    if seg.len() == 1 && looks_like_reddit_id(&seg[0]) {
+        if parsed.host == "v.redd.it" || parsed.host == "www.v.redd.it" {
+            return Some(json!({
+                "type": "video_player", "postId": "", "videoId": seg[0]
+            }));
+        }
+        if parsed.host == "redd.it" || parsed.host.ends_with(".redd.it") {
             return Some(json!({"type": "post_id", "postId": seg[0]}));
         }
-        return None;
     }
     if seg.is_empty() {
         return Some(json!({"type": "subreddit_listing", "subreddit": null, "feed": "frontpage"}));
@@ -650,7 +661,7 @@ pub fn route_url(raw: &str) -> Value {
         }
         "video_player" => {
             let post = s("postId");
-            if post.is_empty() {
+            if post.is_empty() && s("videoId").is_empty() {
                 none
             } else {
                 let video_id = s("videoId");
@@ -883,6 +894,20 @@ mod tests {
             r["dashUrl"],
             "https://v.redd.it/qrkt2yc33x8i1/DASHPlaylist.mpd"
         );
+
+        // Bare v.redd.it slug is a media ID: video route, no post lookup.
+        let r = route_url("https://v.redd.it/qrkt2yc33x8i1");
+        assert_eq!(r["route"], "video");
+        assert_eq!(r["postId"], "");
+        assert_eq!(
+            r["dashUrl"],
+            "https://v.redd.it/qrkt2yc33x8i1/DASHPlaylist.mpd"
+        );
+
+        // Genuine redd.it shortlink still resolves to the post.
+        let r = route_url("https://redd.it/abc123");
+        assert_eq!(r["route"], "post");
+        assert_eq!(r["postId"], "abc123");
 
         let r = route_url("https://www.reddit.com/search/?q=hello");
         assert_eq!(r["route"], "search");

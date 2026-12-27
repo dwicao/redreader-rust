@@ -256,7 +256,8 @@ open class CommentListingActivity : BaseActivity(), CommentAdapter.Callbacks {
                 )
             )
             // Videos/GIFs play in the in-app viewer, not the browser.
-            post.mediaVideoUrl.isNotEmpty() || post.isVideo ||
+            post.mediaVideoUrl.isNotEmpty() || post.mediaDashUrl.isNotEmpty() ||
+                post.isVideo ||
                 UiHelpers.isVideoFileUrl(post.findUrl) ||
                 UiHelpers.isGifUrl(post.findUrl) ->
                 startActivity(
