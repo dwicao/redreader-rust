@@ -251,7 +251,7 @@ fn classify_subreddit(seg: &[String], parsed: &ParsedUrl, _unwrapped: &str) -> O
     if seg.len() == 2 {
         return Some(json!({
             "type": "subreddit_listing", "subreddit": subreddit, "feed": "subreddit",
-            "sort": "hot"
+            "sort": "top", "timeFilter": "day"
         }));
     }
     // /r/<sub>/<sort>
@@ -279,7 +279,7 @@ fn classify_subreddit(seg: &[String], parsed: &ParsedUrl, _unwrapped: &str) -> O
             _ => {
                 return Some(json!({
                     "type": "subreddit_listing", "subreddit": subreddit, "feed": "subreddit",
-                    "sort": "hot"
+                    "sort": "top", "timeFilter": "day"
                 }));
             }
         }
@@ -621,7 +621,7 @@ pub fn route_url(raw: &str) -> Value {
                 json!({
                     "route": "subreddit",
                     "subreddit": sub,
-                    "sort": with_default("sort", "hot"),
+                    "sort": with_default("sort", "top"),
                     "timeFilter": s("timeFilter"),
                 })
             }
@@ -856,7 +856,8 @@ mod tests {
         let r = route_url("https://www.reddit.com/r/android/");
         assert_eq!(r["route"], "subreddit");
         assert_eq!(r["subreddit"], "android");
-        assert_eq!(r["sort"], "hot");
+        assert_eq!(r["sort"], "top");
+        assert_eq!(r["timeFilter"], "day");
 
         let r = route_url("https://www.reddit.com/");
         assert_eq!(r["route"], "frontpage");

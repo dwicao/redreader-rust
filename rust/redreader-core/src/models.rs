@@ -102,22 +102,41 @@ pub fn normalize_post(d: &Value) -> Value {
     // fetched with raw_json=1) carry "&amp;" in query strings, which
     // breaks the signed preview parameters (HTTP 403 on every
     // thumbnail/display image). Unescaping is a no-op on clean URLs.
-    let media_video = d
+    // Some payloads carry the video only under secure_media (media is
+    // null there); fall back to it so such posts still play as video
+    // instead of rendering as a still image.
+    let reddit_video = d
         .get("media")
         .and_then(|m| m.get("reddit_video"))
+        .or_else(|| d.get("secure_media").and_then(|m| m.get("reddit_video")));
+    let media_video = reddit_video
         .and_then(|v| v.get("fallback_url"))
         .and_then(|x| x.as_str())
         .map(html_unescape)
         .unwrap_or_default();
     // DASH manifest describing the separate video/audio adaptation sets;
     // the native player muxes them itself (no filename guessing).
-    let media_dash = d
-        .get("media")
-        .and_then(|m| m.get("reddit_video"))
+    let mut media_dash = reddit_video
         .and_then(|v| v.get("dash_url"))
         .and_then(|x| x.as_str())
         .map(html_unescape)
         .unwrap_or_default();
+    // Bare v.redd.it slug post without any reddit_video object: derive
+    // the manifest from the slug (same pattern as the /video/ route).
+    if media_dash.is_empty() && media_video.is_empty() {
+        for cand in [&url_overridden, &url] {
+            let rest = cand
+                .strip_prefix("https://v.redd.it/")
+                .or_else(|| cand.strip_prefix("http://v.redd.it/"));
+            if let Some(rest) = rest {
+                let slug = rest.split(['/', '?', '#']).next().unwrap_or("");
+                if !slug.is_empty() && slug.chars().all(|c| c.is_ascii_alphanumeric()) {
+                    media_dash = format!("https://v.redd.it/{}/DASHPlaylist.mpd", slug);
+                    break;
+                }
+            }
+        }
+    }
 
     // GIF posts: prefer the mp4 variant from preview when the plain url is a gif.
     let gif_variant = d
@@ -891,6 +910,34 @@ mod tests {
         assert_eq!(n["kind"], "post");
         assert_eq!(n["mediaAudioUrl"], "https://v.redd.it/x/DASH_audio.mp4");
         assert_eq!(n["mediaDashUrl"], "https://v.redd.it/x/DASHPlaylist.mpd");
+    }
+
+    #[test]
+    fn post_secure_media_video_fallback() {
+        // media is null; reddit_video only under secure_media.
+        let post = json!({
+            "id": "sec1", "name": "t3_sec1", "title": "S", "author": "u", "subreddit": "s",
+            "num_comments": 1, "score": 5, "selftext": "", "permalink": "/r/s/comments/sec1",
+            "created_utc": 1700000000.0, "url": "https://v.redd.it/y", "is_video": true,
+            "media": null,
+            "secure_media": {"reddit_video": {"fallback_url": "https://v.redd.it/y/DASH_720.mp4", "dash_url": "https://v.redd.it/y/DASHPlaylist.mpd"}}
+        });
+        let n = normalize_post(&post);
+        assert_eq!(n["findUrl"], "https://v.redd.it/y/DASH_720.mp4");
+        assert_eq!(n["mediaDashUrl"], "https://v.redd.it/y/DASHPlaylist.mpd");
+    }
+
+    #[test]
+    fn post_bare_vredd_slug_derives_dash() {
+        // No media objects at all: bare slug URL only.
+        let post = json!({
+            "id": "z9abc", "name": "t3_z9abc", "title": "Z", "author": "u", "subreddit": "s",
+            "num_comments": 1, "score": 5, "selftext": "", "permalink": "/r/s/comments/z9abc",
+            "created_utc": 1700000000.0, "url": "https://v.redd.it/z9abc", "is_video": true
+        });
+        let n = normalize_post(&post);
+        assert_eq!(n["mediaVideoUrl"], "");
+        assert_eq!(n["mediaDashUrl"], "https://v.redd.it/z9abc/DASHPlaylist.mpd");
     }
 
     #[test]

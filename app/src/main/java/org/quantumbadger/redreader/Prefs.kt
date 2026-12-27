@@ -429,11 +429,37 @@ object Prefs {
         ).optInt("count", 100)
     }
 
+    private const val KEY_SORT_DEFAULT_MIGRATED = "rr_rust_sort_default_migrated_v60"
+
+    /**
+     * One-time migration (rust60): stored values equal to the old built-in
+     * defaults ("hot"/"new") become "top_day" so the new default takes
+     * effect on devices that saved the old default. Runs once; afterwards
+     * whatever the user picks in Settings is respected, including "hot".
+     */
+    private fun migrateSortDefaults(context: Context) {
+        if (prefs.getBoolean(KEY_SORT_DEFAULT_MIGRATED, false)) return
+        val editor = prefs.edit()
+        val migrations = listOf(
+            R.string.pref_behaviour_postsort_key to "hot",
+            R.string.pref_behaviour_user_postsort_key to "new",
+            R.string.pref_behaviour_multi_postsort_key to "hot"
+        )
+        for ((keyRes, oldDefault) in migrations) {
+            val key = context.getString(keyRes)
+            if (prefs.getString(key, null) == oldDefault) {
+                editor.putString(key, "top_day")
+            }
+        }
+        editor.putBoolean(KEY_SORT_DEFAULT_MIGRATED, true).apply()
+    }
+
     /** Default post sort from settings, split into (sort, timeFilter). */
     fun defaultPostSort(context: Context): Pair<String, String> {
+        migrateSortDefaults(context)
         val value = prefs.getString(
-            context.getString(R.string.pref_behaviour_postsort_key), "hot"
-        ) ?: "hot"
+            context.getString(R.string.pref_behaviour_postsort_key), "top_day"
+        ) ?: "top_day"
         return splitSort(value)
     }
 
@@ -555,13 +581,19 @@ object Prefs {
     fun useCustomTabs(context: Context): Boolean =
         boolPref(context, R.string.pref_behaviour_usecustomtabs_key, false)
 
-    fun userPostSort(context: Context): Pair<String, String> = splitSort(
-        stringPref(context, R.string.pref_behaviour_user_postsort_key, "new")
-    )
+    fun userPostSort(context: Context): Pair<String, String> {
+        migrateSortDefaults(context)
+        return splitSort(
+            stringPref(context, R.string.pref_behaviour_user_postsort_key, "top_day")
+        )
+    }
 
-    fun multiPostSort(context: Context): Pair<String, String> = splitSort(
-        stringPref(context, R.string.pref_behaviour_multi_postsort_key, "hot")
-    )
+    fun multiPostSort(context: Context): Pair<String, String> {
+        migrateSortDefaults(context)
+        return splitSort(
+            stringPref(context, R.string.pref_behaviour_multi_postsort_key, "top_day")
+        )
+    }
 
     fun hideCommentsFromBlockedUsers(context: Context): Boolean =
         boolPref(context, R.string.pref_appearance_hide_comments_from_blocked_users_key, true)

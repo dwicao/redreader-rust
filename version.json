@@ -1,9 +1,9 @@
 {
-  "version": "1.86-rust59",
-  "versionCode": 227,
-  "tag": "v1.86-rust59",
-  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.86-rust59/RedReaderRust-v1.86-rust59.apk",
+  "version": "1.87-rust60",
+  "versionCode": 228,
+  "tag": "v1.87-rust60",
+  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.87-rust60/RedReaderRust-v1.87-rust60.apk",
   "sha256": "",
   "size": 0,
-  "releaseNotes": "Fixed comment video links (reddit.com/link/<id>/video/<id>/player) showing 'Image failed to load: Bitmap decode returned null'. The viewer now goes straight to the video player when a DASH manifest is supplied, instead of classifying the page URL as an image and trying to decode it as a bitmap."
+  "releaseNotes": "Default post sort is now Top (today) for frontpage, subreddits, user posts, and multireddits, including subreddit deep links; a one-time migration updates devices that had saved the old hot/new defaults. Also fixed some v.redd.it posts rendering as a still image instead of playable video: the video object is now also read from secure_media, and bare v.redd.it slug posts get a derived DASH manifest."
 }
