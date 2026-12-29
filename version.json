@@ -1,9 +1,9 @@
 {
-  "version": "1.90-rust63",
-  "versionCode": 231,
-  "tag": "v1.90-rust63",
-  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.90-rust63/RedReaderRust-v1.90-rust63.apk",
+  "version": "1.91-rust64",
+  "versionCode": 232,
+  "tag": "v1.91-rust64",
+  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.91-rust64/RedReaderRust-v1.91-rust64.apk",
   "sha256": "",
   "size": 0,
-  "releaseNotes": "Fixed galleries of GIFs (e.g. meme GIF collections) showing only a still poster image: animated gallery items now resolve to their MP4/GIF rendition and play in the viewer. Failed media entries are skipped instead of showing broken cells, and embed posts with media_metadata but no gallery_data now display as a gallery."
+  "releaseNotes": "Go to subreddit search results now reliably show total member counts: rows missing the count are resolved with one batch /api/info.json request by subreddit ID (favourites keep the per-name about lookup). Every enrichment stage now logs to CrashLog so any remaining failure is diagnosable instead of silent."
 }

@@ -435,6 +435,14 @@ object RedditApi {
         return RustSubreddit.fromJson(out)
     }
 
+    /** Batch-resolve subreddits by short id via one /api/info.json call. */
+    fun fetchSubredditsByIds(context: Context, ids: List<String>): List<RustSubreddit> {
+        if (ids.isEmpty()) return emptyList()
+        val joined = ids.joinToString(",") { "t5_$it" }
+        val raw = getJsonText(context, "/api/info.json?raw_json=1&id=$joined", true)
+        return parseListing(raw).subreddits
+    }
+
     data class SubredditRule(
         val kind: String,
         val shortName: String,

@@ -11,6 +11,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import org.json.JSONObject
 import org.quantumbadger.redreader.BaseActivity
+import org.quantumbadger.redreader.CrashLog
 import org.quantumbadger.redreader.Prefs
 import org.quantumbadger.redreader.R
 import org.quantumbadger.redreader.RedditApi
@@ -82,38 +83,85 @@ class SubredditSearchActivity : BaseActivity() {
     /**
      * Fill in real member counts for rows that arrived without them
      * (favourites start at 0; search payloads may omit the field).
-     * Sequential background fetches through the cached about endpoint;
+     * Rows with IDs resolve in one batch /api/info.json request;
+     * name-only rows (favourites) fall back to per-name about fetches.
+     * Every stage logs to CrashLog so a device failure is diagnosable.
      * [generation] drops results once a newer list replaces this one.
      */
     private fun enrichSubscribers(rows: List<RustSubreddit>, generation: Int) {
+        val missing = rows.filter { it.subscribers <= 0 }
+        if (missing.isEmpty()) return
         Thread {
             val handler = android.os.Handler(android.os.Looper.getMainLooper())
-            for (row in rows) {
-                if (row.subscribers > 0) continue
-                if (generation != listGeneration) return@Thread
-                val fetched = runCatching {
-                    RedditApi.fetchSubredditAbout(this@SubredditSearchActivity, row.displayName)
-                }.getOrNull() ?: continue
-                if (fetched.subscribers <= 0) continue
+            fun applyFetched(fetched: List<RustSubreddit>) {
+                if (fetched.isEmpty()) return
                 handler.post {
                     if (generation != listGeneration) return@post
-                    val current = adapter.subreddits
-                    val idx = current.indexOfFirst {
-                        it.displayName.equals(row.displayName, ignoreCase = true)
+                    val merged = adapter.subreddits.toMutableList()
+                    var applied = 0
+                    for (f in fetched) {
+                        if (f.subscribers <= 0) continue
+                        val idx = merged.indexOfFirst {
+                            it.displayName.equals(f.displayName, ignoreCase = true)
+                        }
+                        if (idx >= 0 && merged[idx].subscribers <= 0) {
+                            merged[idx] = merged[idx].copy(
+                                subscribers = f.subscribers,
+                                accountsActive = f.accountsActive,
+                                publicDescription = merged[idx].publicDescription
+                                    .ifEmpty { f.publicDescription },
+                                iconImg = merged[idx].iconImg.ifEmpty { f.iconImg },
+                                communityIcon = merged[idx].communityIcon
+                                    .ifEmpty { f.communityIcon }
+                            )
+                            applied++
+                        }
                     }
-                    if (idx >= 0 && current[idx].subscribers <= 0) {
-                        val merged = current[idx].copy(
-                            subscribers = fetched.subscribers,
-                            accountsActive = fetched.accountsActive,
-                            publicDescription = current[idx].publicDescription
-                                .ifEmpty { fetched.publicDescription },
-                            iconImg = current[idx].iconImg.ifEmpty { fetched.iconImg },
-                            communityIcon = current[idx].communityIcon
-                                .ifEmpty { fetched.communityIcon }
-                        )
-                        adapter.subreddits = current.toMutableList().apply { set(idx, merged) }
-                        adapter.notifyItemChanged(idx)
+                    if (applied > 0) {
+                        adapter.subreddits = merged
+                        adapter.notifyDataSetChanged()
                     }
+                    CrashLog.log(
+                        "SubredditSearch",
+                        "enrich applied=$applied of=${fetched.size}"
+                    )
+                }
+            }
+            val withIds = missing.filter { it.id.isNotEmpty() }
+            if (withIds.isNotEmpty() && generation == listGeneration) {
+                try {
+                    val fetched = RedditApi.fetchSubredditsByIds(
+                        this@SubredditSearchActivity, withIds.map { it.id }
+                    )
+                    CrashLog.log(
+                        "SubredditSearch",
+                        "batch info ids=${withIds.size} fetched=${fetched.size} " +
+                            "sample=${fetched.firstOrNull()?.subscribers ?: -1}"
+                    )
+                    applyFetched(fetched)
+                } catch (e: Exception) {
+                    CrashLog.log(
+                        "SubredditSearch",
+                        "batch info failed ids=${withIds.size}", e
+                    )
+                }
+            }
+            for (row in missing.filter { it.id.isEmpty() }) {
+                if (generation != listGeneration) return@Thread
+                try {
+                    val fetched = RedditApi.fetchSubredditAbout(
+                        this@SubredditSearchActivity, row.displayName
+                    )
+                    CrashLog.log(
+                        "SubredditSearch",
+                        "about r/${row.displayName} subscribers=${fetched.subscribers}"
+                    )
+                    if (fetched.subscribers > 0) applyFetched(listOf(fetched))
+                } catch (e: Exception) {
+                    CrashLog.log(
+                        "SubredditSearch",
+                        "about failed r/${row.displayName}", e
+                    )
                 }
             }
         }.start()
@@ -135,6 +183,11 @@ class SubredditSearchActivity : BaseActivity() {
                 progress.visibility = View.GONE
                 adapter.subreddits = parsed.subreddits
                 adapter.notifyDataSetChanged()
+                CrashLog.log(
+                    "SubredditSearch",
+                    "search parsed=${parsed.subreddits.size} " +
+                        "firstSubscribers=${parsed.subreddits.firstOrNull()?.subscribers ?: -1}"
+                )
                 enrichSubscribers(parsed.subreddits, generation)
             },
             onError = { e ->
