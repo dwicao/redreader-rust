@@ -1,9 +1,9 @@
 {
-  "version": "1.89-rust62",
-  "versionCode": 230,
-  "tag": "v1.89-rust62",
-  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.89-rust62/RedReaderRust-v1.89-rust62.apk",
+  "version": "1.90-rust63",
+  "versionCode": 231,
+  "tag": "v1.90-rust63",
+  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.90-rust63/RedReaderRust-v1.90-rust63.apk",
   "sha256": "",
   "size": 0,
-  "releaseNotes": "Go to subreddit search results now show each subreddit's total member count. Favourites (previously a placeholder 0) and any search rows missing the count are filled in from the subreddit about endpoint in the background; rows with no available count no longer display a misleading 0 subscribers."
+  "releaseNotes": "Fixed galleries of GIFs (e.g. meme GIF collections) showing only a still poster image: animated gallery items now resolve to their MP4/GIF rendition and play in the viewer. Failed media entries are skipped instead of showing broken cells, and embed posts with media_metadata but no gallery_data now display as a gallery."
 }

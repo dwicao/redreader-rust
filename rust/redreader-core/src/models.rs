@@ -293,8 +293,86 @@ pub fn normalize_post(d: &Value) -> Value {
     })
 }
 
+/// Resolve one media_metadata entry to (url, width, height); None when
+/// the entry failed server-side or carries nothing displayable.
+/// Animated entries prefer their mp4/gif rendition over the still
+/// poster in `s.u`, so gallery GIFs animate/play instead of showing a
+/// static frame (mirrors the comment media resolver).
+fn gallery_entry_url(meta: &Value) -> Option<(String, i64, i64)> {
+    if let Some(status) = meta.get("status").and_then(|x| x.as_str()) {
+        if !status.eq_ignore_ascii_case("valid") {
+            return None;
+        }
+    }
+    let str_of = |v: &Value, k: &str| {
+        v.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string()
+    };
+    if let Some(s_img) = meta.get("s") {
+        let width = i64_of(s_img, "w");
+        let height = i64_of(s_img, "h");
+        let mp4 = str_of(s_img, "mp4");
+        let gif = str_of(s_img, "gif");
+        let animated = match meta.get("e").and_then(|x| x.as_str()) {
+            Some(e) => !e.eq_ignore_ascii_case("Image"),
+            None => !mp4.is_empty() || !gif.is_empty(),
+        };
+        if animated {
+            if !mp4.is_empty() {
+                return Some((mp4, width, height));
+            }
+            if !gif.is_empty() {
+                return Some((gif, width, height));
+            }
+        }
+        let u = str_of(s_img, "u");
+        if !u.is_empty() {
+            return Some((u, width, height));
+        }
+    }
+    let u = str_of(meta, "u");
+    if !u.is_empty() {
+        return Some((u, 0, 0));
+    }
+    if let Some(p) = meta.get("p").and_then(|x| x.as_array()) {
+        if let Some(last) = p.last() {
+            let u = str_of(last, "u");
+            if !u.is_empty() {
+                return Some((u, i64_of(last, "w"), i64_of(last, "h")));
+            }
+        }
+    }
+    None
+}
+
+/// Synthesize gallery items from media_metadata for embed/rich-media
+/// posts that carry no gallery_data. Single-media posts return no
+/// items so their existing direct viewer paths stay in charge.
+fn synthesize_embed_items(d: &Value) -> Value {
+    let mut out = Vec::new();
+    if let Some(map) = d.get("media_metadata").and_then(|m| m.as_object()) {
+        for (media_id, meta) in map {
+            if let Some((url, width, height)) = gallery_entry_url(meta) {
+                out.push(json!({
+                    "mediaId": media_id,
+                    "caption": "",
+                    "outboundUrl": "",
+                    "url": html_unescape(&url),
+                    "width": width,
+                    "height": height,
+                }));
+            }
+        }
+    }
+    if out.len() >= 2 {
+        Value::Array(out)
+    } else {
+        json!([])
+    }
+}
+
 /// Resolve gallery items (media_id -> media_metadata url), porting
-/// `RedditGalleryAPI`'s resolution.
+/// `RedditGalleryAPI`'s resolution. Entries that fail to resolve are
+/// skipped, never fabricated.
 pub fn normalize_gallery_items(d: &Value) -> Value {
     let items = match d
         .get("gallery_data")
@@ -302,51 +380,22 @@ pub fn normalize_gallery_items(d: &Value) -> Value {
         .and_then(|i| i.as_array())
     {
         Some(arr) => arr.clone(),
-        None => return json!([]),
+        None => return synthesize_embed_items(d),
     };
     let metadata = d.get("media_metadata");
     let mut out = Vec::new();
     for item in &items {
         let media_id = s(item, "media_id");
-        let mut url = String::new();
         // Dimensions of the entry the URL came from (0 = unknown). The
         // shell pre-sizes thumbnails from these so card heights — and
         // therefore staggered-grid column assignment — stay stable
         // while images load asynchronously.
-        let mut width: i64 = 0;
-        let mut height: i64 = 0;
-        if let Some(meta) = metadata.and_then(|m| m.get(&media_id)) {
-            // p: preview gif renditions, s: still image, i/g: direct url fields
-            if let Some(s_img) = meta.get("s") {
-                if let Some(u) = s_img.get("u").and_then(|x| x.as_str()) {
-                    url = u.to_string();
-                    width = i64_of(s_img, "w");
-                    height = i64_of(s_img, "h");
-                }
-            }
-            if url.is_empty() {
-                if let Some(u) = meta.get("u").and_then(|x| x.as_str()) {
-                    url = u.to_string();
-                }
-            }
-            if url.is_empty() {
-                if let Some(p) = meta.get("p").and_then(|x| x.as_array()) {
-                    if let Some(last) = p.last() {
-                        if let Some(u) = last.get("u").and_then(|x| x.as_str()) {
-                            url = u.to_string();
-                            width = i64_of(last, "w");
-                            height = i64_of(last, "h");
-                        }
-                    }
-                }
-            }
-        }
-        if url.is_empty() {
-            url = format!(
-                "https://i.redd.it/{}.jpg",
-                media_id.rsplit('.').next().unwrap_or(&media_id)
-            );
-        }
+        let Some(meta) = metadata.and_then(|m| m.get(&media_id)) else {
+            continue;
+        };
+        let Some((url, width, height)) = gallery_entry_url(meta) else {
+            continue;
+        };
         let url = html_unescape(&url);
         out.push(json!({
             "mediaId": media_id,
@@ -1030,6 +1079,79 @@ mod tests {
         assert_eq!(items[1]["url"], "https://i.redd.it/2.jpg");
         assert_eq!(items[1]["width"], 1600);
         assert_eq!(items[1]["height"], 1200);
+    }
+
+    #[test]
+    fn gallery_animated_items_prefer_mp4_and_skip_invalid() {
+        let post = json!({
+            "id": "ga1", "name": "t3_ga1", "title": "G", "author": "u", "subreddit": "s",
+            "num_comments": 0, "score": 1, "permalink": "/r/s/comments/ga1",
+            "created_utc": 1700000000.0, "url": "https://www.reddit.com/gallery/ga1",
+            "gallery_data": {"items": [
+                {"media_id": "anim1"},
+                {"media_id": "bad1"},
+                {"media_id": "gif1"}
+            ]},
+            "media_metadata": {
+                "anim1": {"e": "AnimatedImage", "status": "valid", "s": {
+                    "u": "https://i.redd.it/anim1-poster.jpg", "w": 480, "h": 270,
+                    "gif": "https://i.redd.it/anim1.gif",
+                    "mp4": "https://preview.redd.it/anim1.mp4?format=mp4"
+                }},
+                "bad1": {"e": "Image", "status": "failed", "s": {
+                    "u": "https://i.redd.it/bad1.jpg", "w": 100, "h": 100
+                }},
+                "gif1": {"e": "AnimatedImage", "status": "valid", "s": {
+                    "u": "https://i.redd.it/gif1-poster.jpg", "w": 320, "h": 240,
+                    "gif": "https://i.redd.it/gif1.gif"
+                }}
+            }
+        });
+        let n = normalize_post(&post);
+        let items = n["galleryItems"].as_array().unwrap();
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0]["url"], "https://preview.redd.it/anim1.mp4?format=mp4");
+        assert_eq!(items[0]["width"], 480);
+        assert_eq!(items[1]["url"], "https://i.redd.it/gif1.gif");
+    }
+
+    #[test]
+    fn embed_post_synthesizes_gallery_items() {
+        // No gallery_data: media_metadata only (embed/rich-media post).
+        let post = json!({
+            "id": "emb1", "name": "t3_emb1", "title": "E", "author": "u", "subreddit": "s",
+            "num_comments": 0, "score": 1, "permalink": "/r/s/comments/emb1",
+            "created_utc": 1700000000.0, "url": "https://www.reddit.com/r/s/comments/emb1",
+            "media_metadata": {
+                "pic1": {"e": "Image", "status": "valid", "s": {
+                    "u": "https://i.redd.it/pic1.jpg", "w": 800, "h": 600
+                }},
+                "anim2": {"e": "AnimatedImage", "status": "valid", "s": {
+                    "u": "https://i.redd.it/anim2-poster.jpg", "w": 640, "h": 360,
+                    "gif": "https://i.redd.it/anim2.gif"
+                }}
+            }
+        });
+        let n = normalize_post(&post);
+        let items = n["galleryItems"].as_array().unwrap();
+        assert_eq!(items.len(), 2);
+        assert!(items.iter().any(|i| i["url"] == "https://i.redd.it/pic1.jpg"));
+        assert!(items.iter().any(|i| i["url"] == "https://i.redd.it/anim2.gif"));
+
+        // Single-media embed: no synthesis, direct paths handle it.
+        let single = json!({
+            "id": "emb2", "name": "t3_emb2", "title": "E2", "author": "u", "subreddit": "s",
+            "num_comments": 0, "score": 1, "permalink": "/r/s/comments/emb2",
+            "created_utc": 1700000000.0, "url": "https://i.redd.it/solo.gif",
+            "media_metadata": {
+                "solo": {"e": "AnimatedImage", "status": "valid", "s": {
+                    "u": "https://i.redd.it/solo-poster.jpg", "w": 640, "h": 360,
+                    "gif": "https://i.redd.it/solo.gif"
+                }}
+            }
+        });
+        let n = normalize_post(&single);
+        assert_eq!(n["galleryItems"].as_array().unwrap().len(), 0);
     }
 
     #[test]
