@@ -1,9 +1,9 @@
 {
-  "version": "1.88-rust61",
-  "versionCode": 229,
-  "tag": "v1.88-rust61",
-  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.88-rust61/RedReaderRust-v1.88-rust61.apk",
+  "version": "1.89-rust62",
+  "versionCode": 230,
+  "tag": "v1.89-rust62",
+  "apkUrl": "https://github.com/dwicao/redreader-rust/releases/download/v1.89-rust62/RedReaderRust-v1.89-rust62.apk",
   "sha256": "",
   "size": 0,
-  "releaseNotes": "Fixed crossposted videos rendering as a still image instead of playing, and 'Open link: v.redd.it' answering 'Post not found'. Video info is now also read from the original post in crosspost_parent_list, posts with a DASH manifest open as video from listings and comments, and a bare v.redd.it slug routes to the video player instead of a post lookup."
+  "releaseNotes": "Go to subreddit search results now show each subreddit's total member count. Favourites (previously a placeholder 0) and any search rows missing the count are filled in from the subreddit about endpoint in the background; rows with no available count no longer display a misleading 0 subscribers."
 }

@@ -72,8 +72,13 @@ class SubredditAdapter(
         val context = holder.itemView.context
         holder.name.text = sub.displayNamePrefixed.ifEmpty { "r/${sub.displayName}" }
         holder.meta.text = buildString {
-            append(UiHelpers.scoreText(sub.subscribers)).append(" subscribers")
-            if (sub.publicDescription.isNotEmpty()) append(" • ").append(sub.publicDescription)
+            if (sub.subscribers > 0) {
+                append(UiHelpers.scoreText(sub.subscribers)).append(" subscribers")
+            }
+            if (sub.publicDescription.isNotEmpty()) {
+                if (isNotEmpty()) append(" • ")
+                append(sub.publicDescription)
+            }
         }
         if (sub.iconUrl.isNotEmpty()) {
             ImageLoader.load(context, sub.iconUrl, holder.icon)

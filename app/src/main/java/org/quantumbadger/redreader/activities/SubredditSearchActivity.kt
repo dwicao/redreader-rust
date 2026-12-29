@@ -25,6 +25,9 @@ class SubredditSearchActivity : BaseActivity() {
     private lateinit var progress: ProgressBar
     private lateinit var adapter: SubredditAdapter
 
+    @Volatile
+    private var listGeneration = 0
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_search)
@@ -51,6 +54,7 @@ class SubredditSearchActivity : BaseActivity() {
         list.layoutManager = LinearLayoutManager(this)
         list.adapter = adapter
         list.setHasFixedSize(true)
+        enrichSubscribers(adapter.subreddits, listGeneration)
 
         queryBox.setOnEditorActionListener { _, actionId, event ->
             val submitted = actionId == EditorInfo.IME_ACTION_SEARCH ||
@@ -75,10 +79,52 @@ class SubredditSearchActivity : BaseActivity() {
             )
         }
 
+    /**
+     * Fill in real member counts for rows that arrived without them
+     * (favourites start at 0; search payloads may omit the field).
+     * Sequential background fetches through the cached about endpoint;
+     * [generation] drops results once a newer list replaces this one.
+     */
+    private fun enrichSubscribers(rows: List<RustSubreddit>, generation: Int) {
+        Thread {
+            val handler = android.os.Handler(android.os.Looper.getMainLooper())
+            for (row in rows) {
+                if (row.subscribers > 0) continue
+                if (generation != listGeneration) return@Thread
+                val fetched = runCatching {
+                    RedditApi.fetchSubredditAbout(this@SubredditSearchActivity, row.displayName)
+                }.getOrNull() ?: continue
+                if (fetched.subscribers <= 0) continue
+                handler.post {
+                    if (generation != listGeneration) return@post
+                    val current = adapter.subreddits
+                    val idx = current.indexOfFirst {
+                        it.displayName.equals(row.displayName, ignoreCase = true)
+                    }
+                    if (idx >= 0 && current[idx].subscribers <= 0) {
+                        val merged = current[idx].copy(
+                            subscribers = fetched.subscribers,
+                            accountsActive = fetched.accountsActive,
+                            publicDescription = current[idx].publicDescription
+                                .ifEmpty { fetched.publicDescription },
+                            iconImg = current[idx].iconImg.ifEmpty { fetched.iconImg },
+                            communityIcon = current[idx].communityIcon
+                                .ifEmpty { fetched.communityIcon }
+                        )
+                        adapter.subreddits = current.toMutableList().apply { set(idx, merged) }
+                        adapter.notifyItemChanged(idx)
+                    }
+                }
+            }
+        }.start()
+    }
+
     private fun search(query: String) {
+        val generation = ++listGeneration
         if (query.isEmpty()) {
             adapter.subreddits = favouritesAsSubreddits()
             adapter.notifyDataSetChanged()
+            enrichSubscribers(adapter.subreddits, generation)
             return
         }
         progress.visibility = View.VISIBLE
@@ -89,6 +135,7 @@ class SubredditSearchActivity : BaseActivity() {
                 progress.visibility = View.GONE
                 adapter.subreddits = parsed.subreddits
                 adapter.notifyDataSetChanged()
+                enrichSubscribers(parsed.subreddits, generation)
             },
             onError = { e ->
                 progress.visibility = View.GONE
